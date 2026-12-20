@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bloodstone-av"
+version = "0.1.0"
+description = "BloodStone - cross-platform antivirus engine and CLI (Windows, macOS, Linux)"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+bloodstone = "bloodstone.cli:main"
+
+[tool.setuptools]
+packages = ["bloodstone"]
