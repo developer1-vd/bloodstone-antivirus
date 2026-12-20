@@ -1,0 +1,19 @@
+[package]
+name = "bloodstone-core"
+description = "BloodStone antivirus engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+regex = "1"
+aho-corasick = "1"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2"
+dirs = "5"
+
+[dev-dependencies]
+tempfile = "3"
+sha2 = "0.10"
