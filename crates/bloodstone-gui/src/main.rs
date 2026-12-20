@@ -1,28 +1,34 @@
-//! BloodStone desktop GUI (egui/eframe): dashboard, scanning, real-time protection, quarantine, autostart audit.
+//! BloodStone desktop GUI (egui/eframe).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod auth;
+mod tools;
+mod widgets;
+
+use bloodstone_core::autoscan::{self, AutoScanEvent};
+use bloodstone_core::settings::Settings;
 use bloodstone_core::{monitor::Watcher, persistence, quarantine::{user_db_path, Item}, Quarantine, ScanResult, Scanner, SignatureDb, Verdict};
 use eframe::egui::{self, Color32, RichText};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
+use widgets::*;
 
-const BLOOD: Color32 = Color32::from_rgb(229, 35, 59);
-const AMBER: Color32 = Color32::from_rgb(232, 163, 61);
-const GOOD: Color32 = Color32::from_rgb(70, 200, 120);
-const BG: Color32 = Color32::from_rgb(18, 5, 8);
-const PANEL: Color32 = Color32::from_rgb(30, 10, 14);
+const INTERVALS: &[(u64, &str)] = &[(15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (180, "3 hours"), (360, "6 hours"), (720, "12 hours"), (1440, "24 hours")];
 
 #[derive(PartialEq, Clone, Copy)]
-enum Page { Dashboard, Scan, Realtime, Quarantine, Autostart }
+enum Page { Dashboard, Scan, Realtime, Quarantine, Autostart, Authenticator, Utilities }
 
 enum Msg { Result(ScanResult), Done }
 enum RtMsg { Event(ScanResult, Option<String>) }
 
+enum AsStatus { Off, Scanning, Waiting(u64) }
+
 struct App {
     page: Page,
-    // scanning
+    settings: Settings,
+    // manual scanning
     scan_path: String,
     scanning: bool,
     scanned: usize,
@@ -31,8 +37,16 @@ struct App {
     rx: Option<mpsc::Receiver<Msg>>,
     cancel: Arc<AtomicBool>,
     last_summary: Option<String>,
+    last_scan_unix: Option<u64>,
+    // auto-scan
+    as_stop: Option<Arc<AtomicBool>>,
+    as_rx: Option<mpsc::Receiver<AutoScanEvent>>,
+    as_status: AsStatus,
+    as_last: Option<String>,
+    as_log: Vec<(bool, String)>,
+    as_run_quarantined: usize,
+    as_new: String,
     // real-time
-    rt_paths: Vec<String>,
     rt_new: String,
     rt_quarantine: bool,
     rt_stop: Option<Arc<AtomicBool>>,
@@ -41,37 +55,150 @@ struct App {
     // other pages
     q_items: Vec<Item>,
     autostart: Option<Vec<persistence::Entry>>,
+    auth: auth::AuthPage,
+    tools: tools::ToolsPage,
     toast: String,
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| ".".into())
+    dirs_home().unwrap_or_else(|| ".".into())
+}
+fn dirs_home() -> Option<PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
+}
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// "120 files checked · 1 threat moved to quarantine · 2 to review" (or "· nothing found").
+fn summary(files: usize, threats: usize, quarantined: usize, review: usize) -> String {
+    let mut parts = vec![plural(files, "file checked", "files checked")];
+    if quarantined > 0 {
+        parts.push(format!("{} moved to quarantine", plural(quarantined, "threat", "threats")));
+    }
+    if threats > quarantined {
+        parts.push(plural(threats - quarantined, "threat", "threats"));
+    }
+    if review > 0 {
+        parts.push(format!("{review} to review"));
+    }
+    if threats == 0 && review == 0 {
+        parts.push("nothing found".into());
+    }
+    parts.join(" · ")
+}
+
+fn human_wait(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs} s"),
+        60..=3599 => format!("{} min", secs.div_ceil(60)),
+        _ => format!("{} h {} min", secs / 3600, (secs % 3600) / 60),
+    }
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext) -> Self {
-        let mut v = egui::Visuals::dark();
-        v.panel_fill = PANEL;
-        v.window_fill = BG;
-        v.extreme_bg_color = Color32::from_rgb(44, 14, 20);
-        v.selection.bg_fill = BLOOD.linear_multiply(0.6);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(70, 20, 28);
-        v.widgets.active.weak_bg_fill = BLOOD;
-        v.hyperlink_color = BLOOD;
-        cc.egui_ctx.set_visuals(v);
+        install_theme(&cc.egui_ctx);
+        let mut settings = Settings::load();
         let downloads = home().join("Downloads");
-        App {
+        if settings.realtime_paths.is_empty() {
+            settings.realtime_paths.push(downloads.clone());
+        }
+        let mut app = App {
             page: Page::Dashboard,
+            settings,
             scan_path: downloads.display().to_string(),
             scanning: false, scanned: 0, findings: vec![], selected: None, rx: None,
-            cancel: Arc::new(AtomicBool::new(false)), last_summary: None,
-            rt_paths: vec![downloads.display().to_string()], rt_new: String::new(), rt_quarantine: true,
-            rt_stop: None, rt_rx: None, rt_log: vec![],
+            cancel: Arc::new(AtomicBool::new(false)), last_summary: None, last_scan_unix: None,
+            as_stop: None, as_rx: None, as_status: AsStatus::Off, as_last: None, as_log: vec![], as_run_quarantined: 0, as_new: String::new(),
+            rt_new: String::new(), rt_quarantine: true, rt_stop: None, rt_rx: None, rt_log: vec![],
             q_items: Quarantine::open(None).map(|q| q.list()).unwrap_or_default(),
-            autostart: None, toast: String::new(),
+            autostart: None, auth: Default::default(), tools: Default::default(), toast: String::new(),
+        };
+        if app.settings.autoscan.enabled {
+            app.restart_autoscan(&cc.egui_ctx);
+        }
+        app
+    }
+
+    fn save_settings(&mut self) {
+        if let Err(e) = self.settings.save() {
+            self.toast = format!("Could not save settings: {e}");
         }
     }
 
+    // ---------- auto-scan ----------
+    fn stop_autoscan(&mut self) {
+        if let Some(s) = self.as_stop.take() {
+            s.store(true, Ordering::Relaxed);
+        }
+        self.as_rx = None;
+        self.as_status = AsStatus::Off;
+    }
+
+    /// (Re)start the auto-scan loop with the current settings, or stop it if disabled.
+    fn restart_autoscan(&mut self, ctx: &egui::Context) {
+        self.stop_autoscan();
+        if !self.settings.autoscan.enabled {
+            return;
+        }
+        let settings = self.settings.autoscan.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let (s2, ctx) = (stop.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            autoscan::run(&settings, &s2, |e| {
+                let _ = tx.send(e);
+                ctx.request_repaint();
+            });
+        });
+        self.as_stop = Some(stop);
+        self.as_rx = Some(rx);
+        self.as_status = AsStatus::Scanning;
+    }
+
+    fn autoscan_controls(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            changed |= toggle(ui, &mut self.settings.autoscan.enabled).changed();
+            ui.label(RichText::new("Scheduled scan").strong());
+            ui.label("every");
+            let cur = self.settings.autoscan.interval_minutes;
+            let label = INTERVALS.iter().find(|(m, _)| *m == cur).map(|(_, l)| l.to_string()).unwrap_or(format!("{cur} minutes"));
+            egui::ComboBox::from_id_salt("interval").selected_text(label).show_ui(ui, |ui| {
+                for (m, l) in INTERVALS {
+                    changed |= ui.selectable_value(&mut self.settings.autoscan.interval_minutes, *m, *l).changed();
+                }
+            });
+        });
+        let status = match self.as_status {
+            AsStatus::Off => "Off. Folders are scanned only when you start a scan.".to_string(),
+            AsStatus::Scanning => "Scanning now…".to_string(),
+            AsStatus::Waiting(next) => format!("Next scan in {}", human_wait(next.saturating_sub(unix_now()))),
+        };
+        ui.horizontal(|ui| {
+            if matches!(self.as_status, AsStatus::Scanning) {
+                ui.spinner();
+            }
+            weak(ui, status);
+        });
+        if let Some(l) = self.as_last.clone() {
+            weak(ui, format!("Last run: {l}"));
+        }
+        if changed {
+            self.save_settings();
+            let ctx = ui.ctx().clone();
+            self.restart_autoscan(&ctx);
+        }
+        if matches!(self.as_status, AsStatus::Waiting(_)) {
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
+    // ---------- manual scan ----------
     fn start_scan(&mut self, ctx: &egui::Context, path: String) {
         if self.scanning { return; }
         let root = PathBuf::from(path.trim());
@@ -107,7 +234,7 @@ impl App {
             self.rt_rx = None;
             return;
         }
-        let roots: Vec<PathBuf> = self.rt_paths.iter().map(PathBuf::from).filter(|p| p.exists()).collect();
+        let roots: Vec<PathBuf> = self.settings.realtime_paths.iter().filter(|p| p.exists()).cloned().collect();
         if roots.is_empty() {
             self.toast = "Add at least one existing folder to protect.".into();
             return;
@@ -152,18 +279,51 @@ impl App {
                 self.scanning = false;
                 self.rx = None;
                 let inf = self.findings.iter().filter(|r| r.verdict == Verdict::Infected).count();
-                self.last_summary = Some(format!("{} files scanned · {inf} infected · {} suspicious", self.scanned, self.findings.len() - inf));
+                self.last_summary = Some(summary(self.scanned, inf, 0, self.findings.len() - inf));
+                self.last_scan_unix = Some(unix_now());
             }
         }
-        let mut got = false;
+        let mut refresh = false;
         if let Some(rx) = &self.rt_rx {
             while let Ok(RtMsg::Event(r, q)) = rx.try_recv() {
                 self.rt_log.insert(0, (r, q));
-                got = true;
+                refresh = true;
             }
         }
-        if got {
+        if let Some(rx) = &self.as_rx {
+            while let Ok(e) = rx.try_recv() {
+                match e {
+                    AutoScanEvent::Started { .. } => {
+                        self.as_status = AsStatus::Scanning;
+                        self.as_run_quarantined = 0;
+                    }
+                    AutoScanEvent::Threat { result, quarantined } => {
+                        let msg = match &quarantined {
+                            Some(id) => format!("{} → {} (quarantined {id})", result.path.display(), result.threat),
+                            None => format!("{} → {}", result.path.display(), result.threat),
+                        };
+                        self.as_log.insert(0, (result.verdict == Verdict::Infected, msg));
+                        if quarantined.is_some() {
+                            self.as_run_quarantined += 1;
+                        } else {
+                            self.findings.push(result);
+                        }
+                        refresh = true;
+                    }
+                    AutoScanEvent::Finished { files, infected, suspicious, at_unix, .. } => {
+                        self.as_last = Some(summary(files, infected, self.as_run_quarantined, suspicious));
+                        self.last_scan_unix = Some(at_unix);
+                        if self.last_summary.is_none() || !self.scanning {
+                            self.last_summary = self.as_last.clone();
+                        }
+                    }
+                    AutoScanEvent::Waiting { next_unix } => self.as_status = AsStatus::Waiting(next_unix),
+                }
+            }
+        }
+        if refresh {
             self.rt_log.truncate(200);
+            self.as_log.truncate(200);
             self.refresh_q();
         }
     }
@@ -173,160 +333,292 @@ impl App {
     }
 
     fn nav(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(12.0);
-        ui.label(RichText::new("◆ BloodStone").size(24.0).strong().color(BLOOD));
-        ui.label(RichText::new(format!("v{}", bloodstone_core::VERSION)).weak());
-        ui.add_space(16.0);
-        for (p, label) in [(Page::Dashboard, "🛡  Dashboard"), (Page::Scan, "🔍  Scan"), (Page::Realtime, "⚡  Real-time"), (Page::Quarantine, "🔒  Quarantine"), (Page::Autostart, "🚀  Autostart")] {
-            let sel = self.page == p;
-            let btn = egui::Button::new(RichText::new(label).size(16.0).color(if sel { Color32::WHITE } else { Color32::LIGHT_GRAY }))
-                .fill(if sel { BLOOD } else { Color32::TRANSPARENT })
-                .min_size(egui::vec2(ui.available_width(), 36.0));
-            if ui.add(btn).clicked() {
-                self.page = p;
-                if p == Page::Quarantine { self.refresh_q(); }
-                if p == Page::Autostart && self.autostart.is_none() { self.autostart = Some(persistence::audit()); }
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            logo(ui, 20.0);
+            ui.label(RichText::new("BloodStone").size(17.0).strong());
+        });
+        ui.add_space(18.0);
+        let p = pal(ui);
+        let groups: [(&str, &[(Page, &str)]); 2] = [
+            ("Protection", &[(Page::Dashboard, "Overview"), (Page::Scan, "Scan"), (Page::Realtime, "Real-time protection"), (Page::Quarantine, "Quarantine"), (Page::Autostart, "Startup items")]),
+            ("Tools", &[(Page::Authenticator, "Authenticator"), (Page::Utilities, "Utilities")]),
+        ];
+        for (group, items) in groups {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(RichText::new(group).small().color(p.weak));
+            });
+            for &(page, label) in items {
+                let sel = self.page == page;
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::click());
+                if sel {
+                    ui.painter().rect_filled(rect, 6.0, ui.visuals().faint_bg_color.linear_multiply(if ui.visuals().dark_mode { 1.6 } else { 0.97 }));
+                    ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + egui::vec2(0.0, 7.0), egui::vec2(3.0, 16.0)), 1.5, p.accent);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(rect, 6.0, ui.visuals().faint_bg_color);
+                }
+                let col = if sel { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+                ui.painter().text(rect.left_center() + egui::vec2(14.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0), col);
+                if resp.clicked() {
+                    self.page = page;
+                    if page == Page::Quarantine { self.refresh_q(); }
+                    if page == Page::Autostart && self.autostart.is_none() { self.autostart = Some(persistence::audit()); }
+                }
             }
+            ui.add_space(14.0);
         }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(RichText::new(format!("Version {}", bloodstone_core::VERSION)).small().color(p.weak));
+            });
+        });
     }
 
     fn dashboard(&mut self, ui: &mut egui::Ui) {
+        let p = pal(ui);
+        let ctx = ui.ctx().clone();
+        heading(ui, "Overview");
+        ui.add_space(10.0);
         let threats = self.findings.iter().filter(|r| r.verdict == Verdict::Infected).count();
-        let (ok, title, color) = if threats > 0 {
-            (false, format!("{threats} threat(s) need attention"), BLOOD)
-        } else if self.rt_stop.is_some() {
-            (true, "You are protected".to_string(), GOOD)
-        } else {
-            (false, "Real-time protection is off".to_string(), AMBER)
-        };
-        ui.add_space(30.0);
-        ui.vertical_centered(|ui| {
-            shield(ui, color, ok);
-            ui.add_space(8.0);
-            ui.label(RichText::new(title).size(28.0).strong().color(color));
-            if let Some(s) = &self.last_summary { ui.label(RichText::new(format!("Last scan: {s}")).weak()); }
-            ui.add_space(24.0);
-            let ctx = ui.ctx().clone();
+        let review = self.findings.len() - threats;
+        card(ui, |ui| {
+            if self.scanning {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("Scanning {} … {} files checked", self.scan_path, self.scanned));
+                });
+            } else if threats > 0 {
+                status_line(ui, p.danger, format!("{threats} {} found", if threats == 1 { "threat" } else { "threats" }));
+                if ui.link("Review on the Scan page").clicked() { self.page = Page::Scan; }
+            } else if review > 0 {
+                status_line(ui, p.warn, format!("{review} {} to review", if review == 1 { "file" } else { "files" }));
+                if ui.link("Review on the Scan page").clicked() { self.page = Page::Scan; }
+            } else if let Some(t) = self.last_scan_unix {
+                status_line(ui, p.ok, "No threats need your attention");
+                weak(ui, format!("Last scan {} · {}", ago(t), self.last_summary.clone().unwrap_or_default()));
+            } else {
+                status_line(ui, p.weak, "No scans yet");
+                weak(ui, "Run a scan to check your files.");
+            }
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let w = 180.0;
-                ui.add_space((ui.available_width() - 3.0 * w - 16.0).max(0.0) / 2.0);
-                if big(ui, "Quick scan\n(Downloads)", w).clicked() { self.start_scan(&ctx, home().join("Downloads").display().to_string()); }
-                if big(ui, "Full scan\n(Home folder)", w).clicked() { self.start_scan(&ctx, home().display().to_string()); }
-                let rt = if self.rt_stop.is_some() { "Turn real-time\nprotection off" } else { "Turn real-time\nprotection on" };
-                if big(ui, rt, w).clicked() { self.toggle_realtime(&ctx); }
+                ui.add_enabled_ui(!self.scanning, |ui| {
+                    if primary(ui, "Scan Downloads").clicked() { self.start_scan(&ctx, home().join("Downloads").display().to_string()); }
+                    if ui.button("Scan home folder").clicked() { self.start_scan(&ctx, home().display().to_string()); }
+                    if ui.button("Choose folder…").clicked() {
+                        if let Some(f) = pick_folder("Choose a folder to scan") { self.start_scan(&ctx, f.display().to_string()); }
+                    }
+                });
             });
-            ui.add_space(20.0);
-            ui.label(RichText::new(format!("{} items in quarantine", self.q_items.len())).weak());
+        });
+        ui.add_space(12.0);
+        ui.columns(2, |cols| {
+            card(&mut cols[0], |ui| {
+                let mut on = self.rt_stop.is_some();
+                ui.horizontal(|ui| {
+                    if toggle(ui, &mut on).changed() { self.toggle_realtime(&ctx); }
+                    ui.label(RichText::new("Real-time protection").strong());
+                });
+                let n = self.settings.realtime_paths.len();
+                weak(ui, format!("Checks new and changed files in {n} {} as they appear.", if n == 1 { "folder" } else { "folders" }));
+                if ui.link("Choose folders").clicked() { self.page = Page::Realtime; }
+            });
+            card(&mut cols[1], |ui| {
+                self.autoscan_controls(ui);
+            });
+        });
+        ui.add_space(12.0);
+        ui.columns(2, |cols| {
+            card(&mut cols[0], |ui| {
+                ui.label(RichText::new("Quarantine").strong());
+                let n = self.q_items.len();
+                weak(ui, if n == 0 { "Empty.".to_string() } else { format!("{n} {} isolated and unable to run.", if n == 1 { "file" } else { "files" }) });
+                if ui.link("Open quarantine").clicked() { self.refresh_q(); self.page = Page::Quarantine; }
+            });
+            card(&mut cols[1], |ui| {
+                ui.label(RichText::new("Startup items").strong());
+                weak(ui, "Programs that launch at login or on a schedule.");
+                if ui.link("Review startup items").clicked() {
+                    if self.autostart.is_none() { self.autostart = Some(persistence::audit()); }
+                    self.page = Page::Autostart;
+                }
+            });
         });
     }
 
     fn scan_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading(RichText::new("Scan").color(BLOOD));
+        heading(ui, "Scan");
         ui.horizontal(|ui| {
             ui.label("Path:");
-            ui.add_enabled(!self.scanning, egui::TextEdit::singleline(&mut self.scan_path).desired_width(ui.available_width() - 110.0));
+            ui.add_enabled(!self.scanning, egui::TextEdit::singleline(&mut self.scan_path).desired_width(ui.available_width() - 200.0));
             let ctx = ui.ctx().clone();
+            if !self.scanning && ui.button("Browse…").clicked() {
+                if let Some(p) = pick_folder("Choose a folder to scan") { self.scan_path = p.display().to_string(); }
+            }
             if self.scanning {
                 if ui.button("Cancel").clicked() { self.cancel.store(true, Ordering::Relaxed); }
-            } else if ui.button(RichText::new("Start scan").strong()).clicked() {
+            } else if primary(ui, "Start scan").clicked() {
                 let p = self.scan_path.clone();
                 self.start_scan(&ctx, p);
             }
         });
         ui.horizontal(|ui| {
-            if self.scanning { ui.spinner(); ui.label(format!("Scanning… {} files", self.scanned)); }
+            if self.scanning { ui.spinner(); ui.label(format!("Scanning… {} files checked", self.scanned)); }
             else if let Some(s) = &self.last_summary { ui.label(s); }
         });
+        weak(ui, "You can also drop a file or folder onto this window to scan it.");
         ui.separator();
-        if self.findings.is_empty() {
-            ui.label(RichText::new(if self.scanning { "No threats so far." } else { "No findings." }).weak());
-            return;
-        }
         let mut to_quarantine = None;
-        egui::ScrollArea::vertical().max_height(ui.available_height() * 0.6).id_salt("findings").show(ui, |ui| {
-            for (i, r) in self.findings.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let (tag, c) = if r.verdict == Verdict::Infected { ("INFECTED", BLOOD) } else { ("SUSPICIOUS", AMBER) };
-                    ui.label(RichText::new(tag).color(c).strong().monospace());
-                    if ui.selectable_label(self.selected == Some(i), format!("{}  →  {}", r.path.display(), r.threat)).clicked() {
-                        self.selected = Some(i);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Quarantine").clicked() { to_quarantine = Some(i); }
+        if self.findings.is_empty() {
+            weak(ui, if self.scanning { "Nothing found so far." } else if self.last_scan_unix.is_some() { "No threats found." } else { "No scan results yet." });
+        } else {
+            egui::ScrollArea::vertical().max_height(ui.available_height() * 0.4).id_salt("findings").show(ui, |ui| {
+                for (i, r) in self.findings.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let p = pal(ui);
+                        if r.verdict == Verdict::Infected { pill(ui, "Threat", p.danger) } else { pill(ui, "Suspicious", p.warn) }
+                        if ui.selectable_label(self.selected == Some(i), r.path.display().to_string()).clicked() {
+                            self.selected = Some(i);
+                        }
+                        ui.label(RichText::new(&r.threat).color(p.weak));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Move to quarantine").clicked() { to_quarantine = Some(i); }
+                        });
                     });
-                });
-            }
-        });
+                }
+            });
+        }
         if let Some(i) = to_quarantine {
             let r = self.findings[i].clone();
             match Quarantine::open(None).and_then(|q| q.add(&r.path, &r.threat)) {
-                Ok(it) => { self.toast = format!("Quarantined as {}", it.id); self.findings.remove(i); self.selected = None; self.refresh_q(); }
+                Ok(_) => { self.toast = format!("Moved {} to quarantine.", r.path.display()); self.findings.remove(i); self.selected = None; self.refresh_q(); }
                 Err(e) => self.toast = format!("Quarantine failed: {e}"),
             }
         }
         if let Some(r) = self.selected.and_then(|i| self.findings.get(i)) {
-            ui.separator();
-            ui.label(RichText::new("Details").strong());
-            ui.label(RichText::new(format!("sha256 {}", r.sha256)).monospace().weak());
+            ui.add_space(6.0);
+            ui.label(RichText::new(format!("SHA-256 {}", r.sha256)).monospace().small());
             for reason in &r.reasons { ui.label(format!("• {reason}")); }
         }
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            self.autoscan_controls(ui);
+            ui.separator();
+            weak(ui, "Folders included in scheduled scans:");
+            let mut remove = None;
+            for (i, p) in self.settings.autoscan.paths.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(p.display().to_string());
+                    if !p.exists() { let w = pal(ui).warn; ui.label(RichText::new("(not found)").color(w).small()); }
+                    if ui.small_button("Remove").clicked() { remove = Some(i); }
+                });
+            }
+            let mut changed = false;
+            if let Some(i) = remove { self.settings.autoscan.paths.remove(i); changed = true; }
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.as_new).hint_text("Folder path").desired_width(280.0));
+                if ui.button("Add").clicked() && !self.as_new.trim().is_empty() {
+                    self.settings.autoscan.paths.push(PathBuf::from(std::mem::take(&mut self.as_new).trim()));
+                    changed = true;
+                }
+                if ui.button("Browse…").clicked() {
+                    if let Some(p) = pick_folder("Folder for auto-scan") { self.settings.autoscan.paths.push(p); changed = true; }
+                }
+            });
+            changed |= ui.checkbox(&mut self.settings.autoscan.quarantine, "Move threats to quarantine automatically").changed();
+            if changed {
+                self.save_settings();
+                let ctx = ui.ctx().clone();
+                self.restart_autoscan(&ctx);
+            }
+            if !self.as_log.is_empty() {
+                ui.separator();
+                ui.label(RichText::new("Found by scheduled scans").strong());
+                egui::ScrollArea::vertical().id_salt("aslog").max_height(120.0).show(ui, |ui| {
+                    let p = pal(ui);
+                    for (bad, m) in &self.as_log { ui.label(RichText::new(m).color(if *bad { p.danger } else { p.warn })); }
+                });
+            }
+        });
     }
 
     fn realtime_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading(RichText::new("Real-time protection").color(BLOOD));
+        heading(ui, "Real-time protection");
+        weak(ui, "New and changed files in these folders are checked within a few seconds.");
+        ui.add_space(8.0);
         let on = self.rt_stop.is_some();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if on { "● ON" } else { "● OFF" }).strong().color(if on { GOOD } else { AMBER }));
-            let ctx = ui.ctx().clone();
-            if ui.button(if on { "Stop" } else { "Start" }).clicked() { self.toggle_realtime(&ctx); }
-            ui.add_enabled(!on, egui::Checkbox::new(&mut self.rt_quarantine, "Auto-quarantine infected files"));
+            let mut want = on;
+            if toggle(ui, &mut want).changed() {
+                let ctx = ui.ctx().clone();
+                self.toggle_realtime(&ctx);
+            }
+            ui.label(if on { "On" } else { "Off" });
+            ui.add_space(16.0);
+            ui.add_enabled(!on, egui::Checkbox::new(&mut self.rt_quarantine, "Move threats to quarantine automatically"));
         });
-        ui.label(RichText::new("Watched folders (new and modified files are scanned within seconds):").weak());
+        ui.add_space(6.0);
+        ui.label(RichText::new("Folders").strong());
         let mut remove = None;
-        for (i, p) in self.rt_paths.iter().enumerate() {
+        for (i, p) in self.settings.realtime_paths.iter().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(p);
-                if !on && ui.small_button("✖").clicked() { remove = Some(i); }
+                ui.label(p.display().to_string());
+                if !on && ui.small_button("Remove").clicked() { remove = Some(i); }
             });
         }
-        if let Some(i) = remove { self.rt_paths.remove(i); }
+        let mut changed = false;
+        if let Some(i) = remove { self.settings.realtime_paths.remove(i); changed = true; }
         if !on {
             ui.horizontal(|ui| {
                 ui.text_edit_singleline(&mut self.rt_new);
                 if ui.button("Add folder").clicked() && !self.rt_new.trim().is_empty() {
-                    self.rt_paths.push(std::mem::take(&mut self.rt_new).trim().to_string());
+                    self.settings.realtime_paths.push(PathBuf::from(std::mem::take(&mut self.rt_new).trim()));
+                    changed = true;
+                }
+                if ui.button("Browse…").clicked() {
+                    if let Some(p) = pick_folder("Folder to protect") { self.settings.realtime_paths.push(p); changed = true; }
                 }
             });
         }
+        if changed { self.save_settings(); }
         ui.separator();
-        ui.label(RichText::new("Events").strong());
+        ui.label(RichText::new("Recent detections").strong());
         egui::ScrollArea::vertical().id_salt("rtlog").show(ui, |ui| {
-            if self.rt_log.is_empty() { ui.label(RichText::new("No events yet.").weak()); }
+            if self.rt_log.is_empty() { weak(ui, "Nothing detected."); }
+            let p = pal(ui);
             for (r, q) in &self.rt_log {
-                let c = if r.verdict == Verdict::Infected { BLOOD } else { AMBER };
-                let extra = q.as_ref().map(|id| format!("  (quarantined {id})")).unwrap_or_default();
-                ui.label(RichText::new(format!("{}  →  {}{extra}", r.path.display(), r.threat)).color(c));
+                ui.horizontal(|ui| {
+                    if r.verdict == Verdict::Infected { pill(ui, "Threat", p.danger) } else { pill(ui, "Suspicious", p.warn) }
+                    ui.label(r.path.display().to_string());
+                    ui.label(RichText::new(&r.threat).color(p.weak));
+                    if q.is_some() { ui.label(RichText::new("moved to quarantine").color(p.weak)); }
+                });
             }
         });
     }
 
     fn quarantine_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading(RichText::new("Quarantine").color(BLOOD));
-        ui.label(RichText::new("Files here are encoded so they cannot run. Restore only if you trust the file.").weak());
-        ui.separator();
-        if self.q_items.is_empty() { ui.label(RichText::new("Quarantine is empty.").weak()); return; }
+        heading(ui, "Quarantine");
+        weak(ui, "Quarantined files are stored encoded so they can't run. Restore a file only if you trust it.");
+        ui.add_space(8.0);
+        if self.q_items.is_empty() { weak(ui, "Quarantine is empty."); return; }
         let mut action: Option<(String, bool)> = None;
         egui::Grid::new("q").striped(true).num_columns(4).show(ui, |ui| {
             for it in &self.q_items {
-                ui.label(RichText::new(&it.threat).color(BLOOD));
                 ui.label(it.original_path.display().to_string());
+                let w = pal(ui).weak;
+                ui.label(RichText::new(&it.threat).color(w));
                 if ui.button("Restore").clicked() { action = Some((it.id.clone(), true)); }
-                if ui.button("Delete").clicked() { action = Some((it.id.clone(), false)); }
+                if ui.button("Delete permanently").clicked() { action = Some((it.id.clone(), false)); }
                 ui.end_row();
             }
         });
         if let Some((id, restore)) = action {
-            let res = Quarantine::open(None).and_then(|q| if restore { q.restore(&id, None).map(|p| format!("Restored to {}", p.display())) } else { q.delete(&id).map(|_| "Deleted permanently".into()) });
+            let res = Quarantine::open(None).and_then(|q| if restore { q.restore(&id, None).map(|p| format!("Restored to {}", p.display())) } else { q.delete(&id).map(|_| "Deleted.".into()) });
             self.toast = res.unwrap_or_else(|e| format!("Failed: {e}"));
             self.refresh_q();
         }
@@ -334,67 +626,89 @@ impl App {
 
     fn autostart_page(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("Autostart audit").color(BLOOD));
+            heading(ui, "Startup items");
             if ui.button("Refresh").clicked() { self.autostart = Some(persistence::audit()); }
         });
-        ui.label(RichText::new("Programs set to launch at login or on a schedule. Highlighted entries look like malware persistence.").weak());
-        ui.separator();
+        weak(ui, "Programs set to launch at login or on a schedule. Entries marked for review use techniques common in malware.");
+        ui.add_space(8.0);
+        let p = pal(ui);
         let entries = self.autostart.get_or_insert_with(persistence::audit);
-        if entries.is_empty() { ui.label(RichText::new("No autostart entries found.").weak()); }
+        if entries.is_empty() { weak(ui, "No startup items found."); }
         egui::ScrollArea::vertical().show(ui, |ui| {
             for e in entries.iter() {
-                let c = if e.suspicious { AMBER } else { Color32::LIGHT_GRAY };
-                ui.label(RichText::new(format!("{}{}", if e.suspicious { "⚠ " } else { "" }, e.location)).color(c).strong());
-                ui.label(RichText::new(e.detail.lines().take(3).collect::<Vec<_>>().join("  ")).monospace().weak());
+                ui.horizontal(|ui| {
+                    if e.suspicious { pill(ui, "Review", p.warn); }
+                    ui.label(RichText::new(&e.location).strong());
+                });
+                ui.label(RichText::new(e.detail.lines().take(3).collect::<Vec<_>>().join("  ")).monospace().small().color(p.weak));
                 ui.add_space(6.0);
             }
         });
     }
-}
 
-/// Vector shield emblem with a check mark (protected) or exclamation mark (attention).
-fn shield(ui: &mut egui::Ui, color: Color32, ok: bool) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 140.0), egui::Sense::hover());
-    let p = ui.painter();
-    let (c, w, h) = (rect.center(), rect.width() / 2.0, rect.height() / 2.0);
-    let pt = |x: f32, y: f32| egui::pos2(c.x + x * w, c.y + y * h);
-    let mut outline = vec![pt(0.0, -1.0), pt(0.95, -0.7), pt(0.9, 0.1)];
-    for i in 1..=8 { let t = i as f32 / 8.0; outline.push(pt(0.9 * (1.0 - t), 0.1 + 0.9 * t.powf(0.8))); }
-    for i in 1..8 { let t = i as f32 / 8.0; outline.push(pt(-0.9 * t, 1.0 - 0.9 * (1.0 - (1.0 - t)).powf(0.8))); }
-    outline.extend([pt(-0.9, 0.1), pt(-0.95, -0.7)]);
-    p.add(egui::Shape::convex_polygon(outline.clone(), color.linear_multiply(0.18), egui::Stroke::new(4.0, color)));
-    let s = egui::Stroke::new(9.0, color);
-    if ok {
-        p.line(vec![pt(-0.4, 0.0), pt(-0.1, 0.3), pt(0.45, -0.3)], s);
-    } else {
-        p.line_segment([pt(0.0, -0.5), pt(0.0, 0.15)], s);
-        p.circle_filled(pt(0.0, 0.45), 6.0, color);
+    fn handle_drops(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if dropped.is_empty() { return; }
+        match self.page {
+            Page::Authenticator => self.auth.handle_drop(&dropped),
+            Page::Utilities => self.tools.handle_drop(&dropped),
+            _ => {
+                if let Some(p) = dropped.iter().find_map(dropped_path) {
+                    self.start_scan(ctx, p.display().to_string());
+                }
+            }
+        }
     }
-}
 
-fn big(ui: &mut egui::Ui, text: &str, w: f32) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text).size(16.0).strong()).fill(Color32::from_rgb(70, 14, 22)).min_size(egui::vec2(w, 70.0)))
+    fn drop_overlay(&self, ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) { return; }
+        let text = match self.page {
+            Page::Authenticator => "Drop a QR code image to add the account",
+            Page::Utilities => "Drop a file to compute its checksums",
+            _ => "Drop to scan",
+        };
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("bloodstone-drop-overlay")));
+        let rect = ctx.content_rect();
+        let dark = ctx.theme() == egui::Theme::Dark;
+        let (bg, fg, edge) = if dark { (Color32::from_black_alpha(180), Color32::WHITE, Color32::from_rgb(194, 65, 79)) } else { (Color32::from_white_alpha(220), Color32::BLACK, Color32::from_rgb(158, 43, 58)) };
+        painter.rect_filled(rect, 0.0, bg);
+        painter.rect_stroke(rect.shrink(16.0), 12.0, egui::Stroke::new(2.0, edge), egui::StrokeKind::Inside);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(20.0), fg);
+    }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
         self.drain();
-        egui::Panel::left("nav").exact_size(200.0).resizable(false).show(ui, |ui| self.nav(ui));
+        self.auth.tick(&ctx);
+        self.handle_drops(&ctx);
+        let nav_fill = if ui.visuals().dark_mode { Color32::from_rgb(25, 26, 29) } else { Color32::from_rgb(236, 236, 240) };
+        egui::Panel::left("nav").exact_size(210.0).resizable(false).frame(egui::Frame::new().fill(nav_fill).inner_margin(8.0)).show(ui, |ui| self.nav(ui));
         if !self.toast.is_empty() {
             egui::Panel::bottom("toast").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(&self.toast);
-                    if ui.small_button("✖").clicked() { self.toast.clear(); }
+                    if ui.small_button("Remove").clicked() { self.toast.clear(); }
                 });
             });
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(16.0)).show(ui, |ui| match self.page {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin { left: 28, right: 28, top: 22, bottom: 16 })).show(ui, |ui| match self.page {
             Page::Dashboard => self.dashboard(ui),
             Page::Scan => self.scan_page(ui),
             Page::Realtime => self.realtime_page(ui),
             Page::Quarantine => self.quarantine_page(ui),
             Page::Autostart => self.autostart_page(ui),
+            Page::Authenticator => self.auth.ui(ui),
+            Page::Utilities => self.tools.ui(ui),
         });
+        self.drop_overlay(&ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_autoscan();
+        if let Some(s) = &self.rt_stop { s.store(true, Ordering::Relaxed); }
+        self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
@@ -403,7 +717,7 @@ fn main() -> eframe::Result {
     // and automatically as a fallback when no wgpu surface can be created (old drivers, VMs, remote desktops).
     let glow = std::env::var("BLOODSTONE_RENDERER").is_ok_and(|v| v.eq_ignore_ascii_case("glow"));
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("BloodStone Antivirus").with_inner_size([1000.0, 680.0]).with_min_inner_size([760.0, 480.0]),
+        viewport: egui::ViewportBuilder::default().with_title("BloodStone").with_inner_size([1060.0, 720.0]).with_min_inner_size([800.0, 520.0]).with_drag_and_drop(true),
         renderer: if glow { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu },
         ..Default::default()
     };
