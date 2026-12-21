@@ -3,8 +3,10 @@
 An open-source antivirus and security toolkit written in Rust. It has a desktop app and a terminal UI
 for Windows, macOS and Linux, and an Android app.
 
-Website: https://developer1-vd.github.io/bloodstone-antivirus/ (source in `site/`, deployed by
-`.github/workflows/pages.yml` on pushes to `main`).
+Website: https://developer1-vd.github.io/bloodstone-antivirus/ (served by GitHub Pages from `docs/`).
+
+**Download:** [latest release](https://github.com/developer1-vd/bloodstone-antivirus/releases/latest) for
+Windows, macOS (Apple silicon and Intel), Linux and Android.
 
 ![Overview](docs/gui-overview.png)
 
@@ -26,6 +28,23 @@ cargo build --release
 
 This produces `target/release/bloodstone` (CLI + TUI) and `target/release/bloodstone-gui`.
 CI builds both for Windows, macOS and Linux and uploads them as artifacts.
+
+## Releases
+
+Bump the version in `Cargo.toml` and `android/app/build.gradle.kts` (`versionName`, and increase
+`versionCode`), then push a matching tag:
+
+```bash
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+`.github/workflows/release.yml` checks the versions match the tag, builds Windows, macOS (arm64 and
+x86_64), Linux and Android, and publishes a GitHub Release with the files and `SHA256SUMS.txt`.
+
+To sign the Android APK with a stable key (needed so later versions install as updates), add these
+repository secrets: `ANDROID_KEYSTORE_BASE64` (the `.jks` file, base64-encoded),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and, if it differs from the keystore password,
+`ANDROID_KEY_PASSWORD`. Without them the release carries a debug-signed APK.
 
 ## Features
 

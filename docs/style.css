@@ -82,3 +82,5 @@ footer.foot { display: flex; justify-content: space-between; flex-wrap: wrap; ga
   nav a:not(:last-child) { display: none; }
   .grid { grid-template-columns: 1fr; }
 }
+h3.sub { margin-top: 8px; }
+#get .actions { margin: 20px 0 32px; }

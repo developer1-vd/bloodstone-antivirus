@@ -13,11 +13,24 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 3
-        versionName = "0.3.0"
+        versionName = "0.3.0" // keep in step with Cargo.toml; the release workflow checks
+    }
+
+    // Release signing comes from the environment (set by the release workflow from repository secrets).
+    // Without it, assembleRelease produces an unsigned APK.
+    val keystore = System.getenv("BLOODSTONE_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("BLOODSTONE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("BLOODSTONE_KEY_ALIAS")
+            keyPassword = System.getenv("BLOODSTONE_KEY_PASSWORD") ?: System.getenv("BLOODSTONE_KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
