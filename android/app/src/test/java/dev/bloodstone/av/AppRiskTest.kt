@@ -2,6 +2,7 @@ package dev.bloodstone.av
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import dev.bloodstone.av.core.*
 
 class AppRiskTest {
     private fun app(vararg p: String, play: Boolean = false, sys: Boolean = false) =

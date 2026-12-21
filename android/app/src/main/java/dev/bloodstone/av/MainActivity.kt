@@ -1,83 +1,180 @@
 package dev.bloodstone.av
 
-import android.app.Activity
+import android.Manifest
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import java.io.File
-import java.security.MessageDigest
-import kotlin.concurrent.thread
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bloodstone.av.ui.AddAccountSheet
+import dev.bloodstone.av.ui.AppScaffold
+import dev.bloodstone.av.ui.AppViewModel
+import dev.bloodstone.av.ui.AuthUi
+import dev.bloodstone.av.ui.AuthenticatorScreen
+import dev.bloodstone.av.ui.BloodStoneTheme
+import dev.bloodstone.av.ui.OverviewScreen
+import dev.bloodstone.av.ui.ScanScreen
+import dev.bloodstone.av.ui.SetupKeyDialog
+import dev.bloodstone.av.ui.Tab
+import dev.bloodstone.av.ui.ToolsScreen
+import kotlinx.coroutines.delay
 
-class MainActivity : Activity() {
-    private lateinit var list: LinearLayout
-    private lateinit var status: TextView
+class MainActivity : FragmentActivity() {
+    private val vm: AppViewModel by viewModels()
+    private var tab by mutableStateOf(Tab.OVERVIEW)
+
+    /** True while a system picker we opened is in front, so leaving for it doesn't lock the authenticator. */
+    private var inPicker = false
+
+    private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        inPicker = false
+        uri?.let(vm::addFromImage)
+    }
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        inPicker = false
+        uri?.let(vm::setFolder)
+    }
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        inPicker = false
+        uri?.let(vm::checksum)
+    }
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#120508")); setPadding(40, 80, 40, 40)
-        }
-        root.addView(TextView(this).apply {
-            text = "◆ BloodStone"; textSize = 30f; setTextColor(Color.parseColor("#E5233B")); typeface = Typeface.DEFAULT_BOLD
-        })
-        status = TextView(this).apply { text = "Tap Scan to audit installed apps."; setTextColor(Color.LTGRAY); setPadding(0, 20, 0, 20) }
-        root.addView(status)
-        root.addView(Button(this).apply { text = "Scan installed apps"; setOnClickListener { scan() } })
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(list) })
-        setContentView(root)
-    }
+        enableEdgeToEdge()
+        handleIntent(intent)
 
-    private fun scan() {
-        status.text = "Scanning…"; list.removeAllViews()
-        thread {
-            val pm = packageManager
-            val findings = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS).mapNotNull { pi ->
-                val ai = pi.applicationInfo ?: return@mapNotNull null
-                val info = AppInfo(
-                    pi.packageName, pm.getApplicationLabel(ai).toString(),
-                    pi.requestedPermissions?.toSet() ?: emptySet(),
-                    sha256(File(ai.sourceDir)),
-                    (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                    installer(pi.packageName) == "com.android.vending",
+        setContent {
+            BloodStoneTheme {
+                val scan by vm.scan.collectAsStateWithLifecycle()
+                val auth by vm.auth.collectAsStateWithLifecycle()
+                val checksum by vm.checksum.collectAsStateWithLifecycle()
+                val snackbar = remember { SnackbarHostState() }
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                var adding by remember { mutableStateOf(false) }
+                var keyDialog by remember { mutableStateOf(false) }
+
+                LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+                LaunchedEffect(Unit) {
+                    while (true) { now = System.currentTimeMillis(); delay(1000 - now % 1000) }
+                }
+                // Keep codes out of screenshots and the recent-apps preview.
+                val secure = tab == Tab.AUTH && auth is AuthUi.Unlocked
+                LaunchedEffect(secure) {
+                    if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+
+                AppScaffold(tab, { tab = it }, auth is AuthUi.Unlocked, vm::lock, { adding = true }, snackbar) {
+                    when (tab) {
+                        Tab.OVERVIEW -> OverviewScreen(
+                            scan, vm::scanNow,
+                            onSchedule = { on -> if (on) requestNotifications(); vm.setSchedule(on) },
+                            onInterval = vm::setInterval, onReview = { tab = Tab.SCAN }, onChooseFolder = ::chooseFolder, now = now,
+                        )
+                        Tab.SCAN -> ScanScreen(
+                            scan,
+                            onUninstall = { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${it.packageName}"))) },
+                            onAppDetails = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${it.packageName}"))) },
+                            onQuarantine = vm::quarantineFile, onRestore = vm::restore, onDelete = vm::deleteQuarantined,
+                            onChooseFolder = ::chooseFolder, onClearFolder = vm::clearFolder, onAutoQuarantine = vm::setAutoQuarantine, now = now,
+                        )
+                        Tab.AUTH -> AuthenticatorScreen(
+                            auth, now, ::unlock,
+                            onOpenSecuritySettings = { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                            onCopy = { vm.copy("Code", it.codeAt(now / 1000)) }, onRemove = vm::remove,
+                        )
+                        Tab.TOOLS -> ToolsScreen(checksum, vm::copy, onChooseFile = { inPicker = true; pickFile.launch(arrayOf("*/*")) })
+                    }
+                }
+                if (adding) AddAccountSheet(
+                    onDismiss = { adding = false },
+                    onImage = { inPicker = true; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onPaste = vm::addFromClipboard,
+                    onKey = { keyDialog = true },
                 )
-                AppRisk.assess(info)
-            }.filter { it.verdict != Verdict.CLEAN }.sortedByDescending { it.score }
-            runOnUiThread { show(findings) }
+                if (keyDialog) SetupKeyDialog({ keyDialog = false }, vm::addFromKey)
+            }
         }
     }
 
-    private fun installer(pkg: String): String? = try {
-        if (android.os.Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(pkg).installingPackageName
-        else @Suppress("DEPRECATION") packageManager.getInstallerPackageName(pkg)
-    } catch (e: Exception) { null }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
 
-    private fun show(findings: List<Finding>) {
-        status.text = if (findings.isEmpty()) "✔ No risky apps found." else "${findings.size} app(s) need review"
-        for (f in findings) {
-            val color = if (f.verdict == Verdict.THREAT) "#E5233B" else "#E8A33D"
-            list.addView(TextView(this).apply {
-                text = "${f.app.label}  [${f.verdict}]\n${f.app.packageName}\n" + f.reasons.joinToString(", ")
-                setTextColor(Color.parseColor(color)); setPadding(0, 24, 0, 8)
-            })
-            list.addView(Button(this).apply {
-                text = "Uninstall"
-                setOnClickListener { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${f.app.packageName}"))) }
-            })
+    private fun handleIntent(intent: Intent?) {
+        intent ?: return
+        if (intent.getStringExtra(EXTRA_TAB) == "scan") tab = Tab.SCAN
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+            val uri = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            if (uri != null) {
+                tab = Tab.AUTH
+                vm.addFromImage(uri) // waits for unlock if needed
+                if (vm.auth.value is AuthUi.Locked) window.decorView.post { unlock() }
+            }
+            setIntent(Intent(this, MainActivity::class.java))
         }
     }
 
-    private fun sha256(f: File): String = try {
-        val md = MessageDigest.getInstance("SHA-256")
-        f.inputStream().use { s -> val b = ByteArray(1 shl 16); while (true) { val n = s.read(b); if (n < 0) break; md.update(b, 0, n) } }
-        md.digest().joinToString("") { "%02x".format(it) }
-    } catch (e: Exception) { "" }
+    override fun onResume() {
+        super.onResume()
+        vm.reload()
+        val can = BiometricManager.from(this).canAuthenticate(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+        vm.setScreenLockAvailable(can == BiometricManager.BIOMETRIC_SUCCESS)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!inPicker && !isChangingConfigurations) vm.lock()
+    }
+
+    private fun chooseFolder() {
+        inPicker = true
+        pickFolder.launch(null)
+    }
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun unlock() {
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = vm.unlocked()
+        })
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Unlock authenticator")
+                .setSubtitle("Confirm it's you to see your codes")
+                .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+                .build()
+        )
+    }
+
+    companion object { const val EXTRA_TAB = "tab" }
 }

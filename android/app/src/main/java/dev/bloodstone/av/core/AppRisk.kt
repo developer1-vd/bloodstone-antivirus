@@ -1,4 +1,4 @@
-package dev.bloodstone.av
+package dev.bloodstone.av.core
 
 /** Pure-Kotlin risk model (no Android deps, so it is unit-testable on the JVM). */
 data class AppInfo(

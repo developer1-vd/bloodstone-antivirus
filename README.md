@@ -12,7 +12,8 @@ for Windows, macOS and Linux, and an Android app.
 | `crates/bloodstone-core` | Library: scan engine, quarantine, real-time watcher, scheduled scans, startup-item audit, 2FA authenticator, utilities |
 | `crates/bloodstone-cli` | `bloodstone` binary: command line **and** terminal UI (ratatui) |
 | `crates/bloodstone-gui` | `bloodstone-gui` binary: desktop app (egui/eframe) |
-| `android/` | Android app (Kotlin): installed-app audit by APK hash and a permission risk model |
+| `android/` | Android app (Kotlin, Jetpack Compose): app and file scanning, scheduled scans, quarantine, authenticator, tools |
+| `signatures/builtin.json` | Detection rules shared by the desktop engine and the Android app |
 
 ## Build
 
@@ -61,6 +62,36 @@ CI builds both for Windows, macOS and Linux and uploads them as artifacts.
 The GUI follows your system's light or dark setting (override with `BLOODSTONE_THEME=light|dark`).
 It uses the GPU renderer (DirectX 12, Metal or Vulkan) and falls back to OpenGL by itself if that
 can't start. You can force OpenGL with `BLOODSTONE_RENDERER=glow`.
+
+## Android
+
+![Android app](docs/android.png)
+
+```bash
+cd android
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest      # unit tests and screen renders (app/build/outputs/roborazzi)
+```
+
+Needs JDK 17+ and the Android SDK (`ANDROID_HOME`). Android 8.0 (API 26) or newer.
+
+- **Overview**: status of the last scan, **Scan now**, and the **scheduled scan** switch with an
+  interval from 15 minutes to 24 hours. Turning it on scans right away, then repeats. Android may delay
+  background work to save battery. A notification appears only when a scheduled scan finds something.
+- **Scan**: checks installed apps (often-abused permission combinations, sideloading, known-bad APK
+  hashes) and the files in a folder you choose with the system picker, using the same signatures as the
+  desktop app. Apps can be uninstalled from the result; files can be moved to quarantine, then restored
+  to their folder or deleted. Optionally, threats are quarantined automatically.
+- **Authenticator**: the same TOTP codes as on desktop. Add an account from a QR screenshot (pick an
+  image, paste a copied image or `otpauth://` link, or share a screenshot to BloodStone from any app)
+  or by typing the setup key. Accounts are encrypted with a key held in the Android Keystore, and the
+  screen is unlocked with your fingerprint, face or screen lock. It locks when you leave the app, codes
+  are hidden from screenshots and the recent-apps view, and copied codes are marked sensitive and
+  cleared from the clipboard after 45 seconds. The vault is excluded from backups, so add your accounts
+  to the new phone when you switch devices.
+- **Tools**: password generator, strength check, and file checksums with a compare field. Secure delete
+  is desktop-only: Android storage is encrypted, and overwriting a file on flash storage doesn't
+  reliably erase the old data.
 
 ## Terminal UI
 
@@ -127,11 +158,14 @@ Signature DB format:
 
 ```bash
 cargo test --workspace
+cd android && ./gradlew testDebugUnitTest
 ```
 
 Covered: the detection engine, quarantine, the real-time watcher and scheduled scans, the RFC 6238 TOTP
 test vectors, `otpauth://` parsing, QR decoding (including inverted images), vault encryption and
-passphrase changes, the password tools, checksums and secure delete.
+passphrase changes, the password tools, checksums and secure delete. On Android: the same TOTP vectors,
+signatures, QR decoding, vault and quarantine round trips, the app risk model, the installed-app scan
+(Robolectric), and renders of every screen in light and dark themes.
 
 ## Status
 
@@ -141,4 +175,5 @@ signature set is small.
 
 What has been checked: the core tests, the CLI, the TUI and the GUI (both themes) have been run on
 Linux, and the Windows and macOS builds type-check. They have not yet been run on those systems. The
-Android app has not been built yet.
+Android app builds (debug and minified release), passes its unit tests and lint, and its screens were
+rendered and reviewed; it has not yet been run on a phone or emulator.
