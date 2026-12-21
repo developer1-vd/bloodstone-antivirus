@@ -113,6 +113,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: CHANGELOG.md, sparse-checkout-cone-mode: false }
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
       - name: Checksums
@@ -141,6 +143,9 @@ jobs:
           - **Android:** allow installing apps from your browser or file manager when asked.
           NOTES
           sed -i "s/VERSION/${{ needs.version.outputs.version }}/g" notes.md
+          # What's new: this version's section of CHANGELOG.md, above the downloads.
+          awk -v v="${{ needs.version.outputs.version }}" '$0 ~ "^## "v" " {f=1; next} /^## / {f=0} f' CHANGELOG.md > changes.md
+          if [ -s changes.md ]; then { echo "## What's new"; cat changes.md; echo; cat notes.md; } > full.md && mv full.md notes.md; fi
       - uses: softprops/action-gh-release@v2
         with:
           name: BloodStone ${{ needs.version.outputs.version }}
