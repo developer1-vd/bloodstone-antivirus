@@ -61,6 +61,11 @@ enum Cmd {
     Persistence,
     /// Merge a signature database (JSON)
     Update { file: PathBuf },
+    /// YARA rules applied to every scan
+    Yara {
+        #[command(subcommand)]
+        action: YAction,
+    },
     /// Interactive terminal UI
     Tui,
     /// Two-factor authenticator codes (encrypted vault)
@@ -139,6 +144,16 @@ enum TwoFaAction {
 }
 
 #[derive(Subcommand)]
+enum YAction {
+    /// Show the installed rule files and how many rules they hold
+    List,
+    /// Add a .yar/.yara file, or every rule file in a folder (each must compile)
+    Import { path: PathBuf },
+    /// Remove an installed rule file by name
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
 enum QAction {
     List,
     Restore { id: String },
@@ -186,6 +201,15 @@ fn run(cmd: Cmd) -> Result<u8, String> {
             let roots = if full { bloodstone_core::system_roots() } else { paths };
             if let Some(p) = roots.iter().find(|p| !p.exists()) {
                 return Err(format!("{}: no such file or directory", p.display()));
+            }
+            if !json {
+                let st = bloodstone_core::yara::status();
+                if st.rules > 0 {
+                    eprintln!("Using {} YARA rules from {} files.", st.rules, st.files - st.errors.len());
+                }
+                for (f, e) in &st.errors {
+                    eprintln!("YARA file not loaded: {}: {e}", f.display());
+                }
             }
             if full && !json {
                 let list: Vec<String> = roots.iter().map(|r| r.display().to_string()).collect();
@@ -268,6 +292,44 @@ fn run(cmd: Cmd) -> Result<u8, String> {
             let bad = entries.iter().filter(|e| e.suspicious).count();
             println!("\n{} autostart entries, {bad} suspicious", entries.len());
             Ok((bad > 0) as u8)
+        }
+        Cmd::Yara { action } => {
+            use bloodstone_core::yara;
+            if !yara::AVAILABLE {
+                return Err("this build of BloodStone has no YARA support".into());
+            }
+            match action {
+                YAction::List => {
+                    let dir = yara::rules_dir();
+                    let files = yara::rule_files(&dir);
+                    if files.is_empty() {
+                        println!("No YARA rules installed. Add some with: bloodstone yara import FILE_OR_FOLDER");
+                    } else {
+                        let st = yara::status();
+                        for f in &files {
+                            let bad = st.errors.iter().find(|(p, _)| p == f);
+                            let name = f.strip_prefix(&dir).unwrap_or(f).display().to_string();
+                            match bad {
+                                Some((_, e)) => println!("{name}  (not loaded: {e})"),
+                                None => println!("{name}"),
+                            }
+                        }
+                        println!("\n{} rules from {} files in {}", st.rules, st.files - st.errors.len(), dir.display());
+                    }
+                }
+                YAction::Import { path } => {
+                    let (n, skipped) = yara::import(&path)?;
+                    for s in &skipped {
+                        eprintln!("skipped {s}");
+                    }
+                    println!("imported {n} rule {}; {} rules active", if n == 1 { "file" } else { "files" }, yara::status().rules);
+                }
+                YAction::Remove { name } => {
+                    yara::remove(&name)?;
+                    println!("removed {name}; {} rules active", yara::status().rules);
+                }
+            }
+            Ok(0)
         }
         Cmd::Update { file } => {
             let mut db = SignatureDb::load(Some(&user_db_path()));

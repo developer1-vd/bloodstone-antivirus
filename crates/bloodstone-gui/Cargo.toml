@@ -11,6 +11,10 @@ path = "src/main.rs"
 
 [dependencies]
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
-bloodstone-core = { path = "../bloodstone-core" }
+bloodstone-core = { path = "../bloodstone-core", default-features = false }
 eframe = { version = "0.38.1", features = ["glow"] }
 rfd = "0.18.0"
+
+[features]
+default = ["yara"]
+yara = ["bloodstone-core/yara"]

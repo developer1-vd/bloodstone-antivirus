@@ -54,6 +54,14 @@ repository secrets: `ANDROID_KEYSTORE_BASE64` (the `.jks` file, base64-encoded),
 - **Full system scan**: every drive on Windows, the whole disk on macOS and Linux. Virtual and system
   folders with no real files (`/proc`, `/sys`, `/dev`, macOS system volume mirrors) are skipped. Expect
   it to take a while; it can be cancelled at any time.
+- **YARA rules**: add your own `.yar` / `.yara` files or whole rule packs (desktop app, terminal app
+  `y`, or `bloodstone yara import`). They are checked against every scanned file next to the
+  built-in signatures. A match counts as a threat unless the rule rates itself lower (a `score`
+  under 70, a `severity` under 8, or a `hunting`/`suspicious` tag); then it is shown for review.
+  Rules may use the `filename`, `filepath` and `extension` variables that public packs such as
+  signature-base use. Files that don't compile are listed with the error and left out. YARA runs
+  on [YARA-X](https://github.com/VirusTotal/yara-x); build with `--no-default-features` to leave
+  it out. Not available on Android.
 - **Never flags itself**: the rules are stored encoded inside the program, the running program and
   every published BloodStone build are recognised by hash, and BloodStone's data folder is skipped.
 - **Real-time protection**: watches chosen folders and checks new and changed files within seconds.
@@ -152,6 +160,9 @@ bloodstone autoscan --enable --every 30    # turn on the GUI/TUI scheduled scan 
 bloodstone persistence                     # startup-item audit
 bloodstone quarantine list|restore ID|delete ID
 bloodstone update my-signatures.json       # merge extra hashes/patterns
+bloodstone yara import rules/              # add YARA rules (a .yar file or a folder of them)
+bloodstone yara list                       # installed rule files, and any that didn't compile
+bloodstone yara remove gen_mimikatz.yar
 
 bloodstone 2fa                             # show codes
 bloodstone 2fa add JBSWY3DPEHPK3PXP --issuer GitHub --account me
@@ -217,9 +228,14 @@ Linux, macOS and Android samples:
   that use SMS or accessibility features.
 - **False alarms:** none across about 6,400 ordinary files (system programs and libraries, Python's
   standard library, the Android build tools).
+- **With YARA rules:** six rule files from
+  [signature-base](https://github.com/Neo23x0/signature-base) (413 rules: Mimikatz, hack tools,
+  web shells, generic ransomware, obfuscation) raised it to **4 of 60 families**, adding TeslaCrypt
+  for review. A full system scan of a Linux machine (275,000 files) with those rules found no
+  false alarms and took about 50% longer. Run the benchmark with `--yara RULES` to test a pack.
 
-The biggest gains would come from a large list of known-malware hashes (for example abuse.ch
-MalwareBazaar, which needs a free API key) and from YARA rules.
+The biggest gains would come from a large rule pack (for example YARA-Forge) and a large list of
+known-malware hashes (for example abuse.ch MalwareBazaar, which needs a free API key).
 
 ## Status
 

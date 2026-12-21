@@ -23,6 +23,17 @@ md-5 = "0.11.0"
 zeroize = "1.9.2"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
 
+# YARA rules (pure Rust). Common modules only; build with --no-default-features to leave YARA out.
+yara-x = { version = "1.25.0", optional = true, default-features = false, features = [
+    "constant-folding", "exact-atoms", "fast-regexp",
+    "pe-module", "elf-module", "macho-module", "dotnet-module",
+    "hash-module", "math-module", "string-module", "time-module", "console-module",
+] }
+
+[features]
+default = ["yara"]
+yara = ["dep:yara-x"]
+
 [dev-dependencies]
 tempfile = "3"
 sha2 = "0.11"

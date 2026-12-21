@@ -66,6 +66,9 @@ struct App {
     auth: auth::AuthPage,
     tools: tools::ToolsPage,
     toast: String,
+    // YARA rules: status of the rule folder, refreshed in the background (big packs take seconds to compile).
+    yara: bloodstone_core::yara::Status,
+    yara_rx: Option<mpsc::Receiver<(Option<String>, bloodstone_core::yara::Status)>>,
 }
 
 fn home() -> PathBuf {
@@ -124,11 +127,12 @@ impl App {
             as_stop: None, as_rx: None, as_status: AsStatus::Off, as_last: None, as_log: vec![], as_run_quarantined: 0, as_new: String::new(),
             rt_new: String::new(), rt_quarantine: true, rt_stop: None, rt_rx: None, rt_log: vec![],
             q_items: Quarantine::open(None).map(|q| q.list()).unwrap_or_default(),
-            autostart: None, auth: Default::default(), tools: Default::default(), toast: String::new(),
+            autostart: None, auth: Default::default(), tools: Default::default(), toast: String::new(), yara: Default::default(), yara_rx: None,
         };
         if app.settings.autoscan.enabled {
             app.restart_autoscan(&cc.egui_ctx);
         }
+        app.yara_refresh(&cc.egui_ctx, || None);
         app
     }
 
@@ -293,6 +297,13 @@ impl App {
     }
 
     fn drain(&mut self) {
+        if let Some(rx) = &self.yara_rx {
+            if let Ok((msg, st)) = rx.try_recv() {
+                self.yara = st;
+                self.yara_rx = None;
+                if let Some(m) = msg { self.toast = m; }
+            }
+        }
         if let Some(rx) = &self.rx {
             let mut done = false;
             while let Ok(m) = rx.try_recv() {
@@ -617,6 +628,92 @@ impl App {
                 });
             }
         });
+        ui.add_space(10.0);
+        self.yara_card(ui);
+    }
+
+    /// Runs `job` (an import or a removal, or nothing) and then reloads the rule folder, off the UI thread.
+    fn yara_refresh(&mut self, ctx: &egui::Context, job: impl FnOnce() -> Option<String> + Send + 'static) {
+        if self.yara_rx.is_some() { return; }
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let msg = job();
+            let _ = tx.send((msg, bloodstone_core::yara::status()));
+            ctx.request_repaint();
+        });
+        self.yara_rx = Some(rx);
+    }
+
+    fn yara_import(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        if paths.is_empty() { return; }
+        self.yara_refresh(ctx, move || {
+            let (mut added, mut problems) = (0, vec![]);
+            for p in &paths {
+                match bloodstone_core::yara::import(p) {
+                    Ok((n, skipped)) => { added += n; problems.extend(skipped); }
+                    Err(e) => problems.push(e),
+                }
+            }
+            let mut msg = format!("Added {added} YARA rule {}.", if added == 1 { "file" } else { "files" });
+            if !problems.is_empty() {
+                msg.push_str(&format!(" Left out {} that didn't compile; see the YARA card.", problems.len()));
+            }
+            Some(msg)
+        });
+    }
+
+    fn yara_card(&mut self, ui: &mut egui::Ui) {
+        use bloodstone_core::yara;
+        let ctx = ui.ctx().clone();
+        card(ui, |ui| {
+            ui.label(RichText::new("YARA rules").strong());
+            if !yara::AVAILABLE {
+                weak(ui, "This build of BloodStone was made without YARA support.");
+                return;
+            }
+            weak(ui, "Your own detection rules, checked against every scanned file next to the built-in signatures. \
+                A match is a threat unless the rule rates itself lower (a score under 70 or a hunting tag).");
+            ui.add_space(4.0);
+            let busy = self.yara_rx.is_some();
+            if busy {
+                ui.horizontal(|ui| { ui.spinner(); ui.label("Loading rules…"); });
+            } else if self.yara.files == 0 {
+                weak(ui, "No rules added yet.");
+            } else {
+                let loaded = self.yara.files - self.yara.errors.len();
+                ui.label(format!("{} {} from {loaded} {}.", self.yara.rules, if self.yara.rules == 1 { "rule" } else { "rules" }, if loaded == 1 { "file" } else { "files" }));
+            }
+            let dir = yara::rules_dir();
+            let mut remove = None;
+            for f in yara::rule_files(&dir) {
+                let name = f.strip_prefix(&dir).unwrap_or(&f).display().to_string();
+                ui.horizontal(|ui| {
+                    ui.label(&name);
+                    if let Some((_, e)) = self.yara.errors.iter().find(|(p, _)| *p == f) {
+                        let w = pal(ui).warn;
+                        ui.label(RichText::new(format!("not loaded: {e}")).color(w).small());
+                    }
+                    if !busy && ui.small_button("Remove").clicked() { remove = Some(name.clone()); }
+                });
+            }
+            if let Some(name) = remove {
+                self.yara_refresh(&ctx, move || Some(match yara::remove(&name) { Ok(()) => format!("Removed {name}."), Err(e) => e }));
+            }
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Add rule files…").clicked() {
+                        let files = rfd::FileDialog::new().set_title("Choose YARA rule files").add_filter("YARA rules", &["yar", "yara"]).pick_files().unwrap_or_default();
+                        self.yara_import(&ctx, files);
+                    }
+                    if ui.button("Add a folder of rules…").clicked() {
+                        let dirs = pick_folders("Choose a folder of YARA rules");
+                        self.yara_import(&ctx, dirs);
+                    }
+                    weak(ui, format!("Stored in {}", dir.display()));
+                });
+            });
+        });
     }
 
     fn realtime_page(&mut self, ui: &mut egui::Ui) {
@@ -767,7 +864,7 @@ impl eframe::App for App {
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin { left: 28, right: 28, top: 22, bottom: 16 })).show(ui, |ui| match self.page {
             Page::Dashboard => self.dashboard(ui),
-            Page::Scan => self.scan_page(ui),
+            Page::Scan => { egui::ScrollArea::vertical().id_salt("scan_page").show(ui, |ui| self.scan_page(ui)); }
             Page::Realtime => self.realtime_page(ui),
             Page::Quarantine => self.quarantine_page(ui),
             Page::Autostart => self.autostart_page(ui),

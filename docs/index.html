@@ -46,7 +46,8 @@
     <article>
       <h3>Scan</h3>
       <p>Checks files and folders against a list of known-bad files, signature rules and scored heuristics.
-        Drop files onto the window or pick a folder.</p>
+        Pick any mix of files and folders, drop them onto the window, or run a full system scan of every
+        drive (new in 0.3.1).</p>
     </article>
     <article>
       <h3>Real-time protection</h3>
@@ -64,6 +65,11 @@
       <h3>Startup items</h3>
       <p>Lists what launches at login or on a schedule on Windows, macOS and Linux, and points out entries
         that use tricks common in malware.</p>
+    </article>
+    <article>
+      <h3>YARA rules</h3>
+      <p>Add your own YARA rules or public rule packs and they're checked against every scanned file.
+        Rules that don't compile are listed with the reason. New in 0.3.1, on desktop.</p>
     </article>
     <article>
       <h3>Tools</h3>
@@ -133,6 +139,8 @@ bloodstone hash ubuntu.iso --expect &lt;sha256&gt;</code></pre>
     <li><strong>Heuristics.</strong> Scored checks for packed programs, programs disguised as documents,
       double extensions like <code>invoice.pdf.exe</code>, and obfuscated scripts. These are marked
       for you to review, not removed.</li>
+    <li><strong>Your YARA rules</strong> (desktop, from 0.3.1). A match is a threat unless the rule rates
+      itself lower, in which case it's marked for review.</li>
   </ol>
   <div class="note">
     <h3>Where it stands</h3>
@@ -141,7 +149,8 @@ bloodstone hash ubuntu.iso --expect &lt;sha256&gt;</code></pre>
       the built-in rule set is small. In a test against 60 real malware families, the desktop engine caught 3, and
       most compiled malware such as WannaCry or Emotet went undetected. The Android app check flagged 3 of the 4 Android
       families. Details are in the <a href="https://github.com/developer1-vd/bloodstone-antivirus#how-well-it-detects">README</a>.
-      You can add your own rules with <code>bloodstone update</code>.</p>
+      You can add your own rules with <code>bloodstone update</code>, or YARA rules from 0.3.1; six rule files
+      from the public signature-base pack raised the count to 4 of 60 with no false alarms.</p>
   </div>
 </section>
 

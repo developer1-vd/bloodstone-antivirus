@@ -11,6 +11,7 @@ pub mod signatures;
 pub mod totp;
 pub mod utils;
 pub mod vault;
+pub mod yara;
 
 pub use engine::{system_roots, ScanResult, ScanSummary, Scanner, Verdict};
 pub use quarantine::Quarantine;

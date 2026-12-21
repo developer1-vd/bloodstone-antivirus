@@ -12,6 +12,11 @@ https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 - **Custom scans**: choose several files and folders and scan them together. The desktop app has a
   list with Add folders, Add files and a typed path; the terminal app takes paths separated by `;`;
   Android keeps a list of folders instead of one.
+- **YARA rules** on desktop: import `.yar` files or folders of them in the app, the terminal app
+  (`y`) or with `bloodstone yara import|list|remove`. Matches appear next to the built-in
+  signatures; rules that rate themselves low (score under 70, hunting tag) are shown for review.
+  Common external variables (`filename`, `filepath`, `extension`) are supported, so packs such as
+  signature-base load as they are. The benchmark script takes `--yara` to measure a rule pack.
 - Scan progress shows the file being checked.
 - `scripts/malware-benchmark.py` measures detection against real malware samples from theZoo.
   First result: 3 of 60 families detected on desktop (5%). On Android, the app check flags 3 of
@@ -29,6 +34,10 @@ https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 - `--exclude` with a relative path (`-x target`) skipped nothing; it now matches. Excluding a folder
   also no longer stops BloodStone from skipping its own data folder.
 - Long file paths in the desktop findings list pushed the quarantine button off screen.
+- Ctrl+U in a terminal-app prompt typed a "u"; it now clears the line.
+
+### Changed
+- The terminal app uses ratatui 0.30.
 - The release workflow no longer fails to sign the Android app when the key alias secret is blank.
 
 ## 0.3.0 (2026-12-21)

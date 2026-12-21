@@ -42,13 +42,22 @@ pub struct Scanner {
     pub db: SignatureDb,
     pub threshold: u32,
     pub exclude: Vec<PathBuf>,
+    /// The user's YARA rules (see [`crate::yara`]), if any are installed.
+    #[cfg(feature = "yara")]
+    yara: Option<crate::yara::Matcher>,
 }
 
 impl Scanner {
     pub fn new(db: SignatureDb) -> Self {
         // BloodStone's own data folder holds the user's signature file (plain rule text), the
         // encoded quarantine and settings; scanning it would only report BloodStone's own rules.
-        Scanner { db, threshold: DEFAULT_THRESHOLD, exclude: vec![crate::quarantine::home_dir()] }
+        Scanner {
+            db,
+            threshold: DEFAULT_THRESHOLD,
+            exclude: vec![crate::quarantine::home_dir()],
+            #[cfg(feature = "yara")]
+            yara: crate::yara::shared().map(|c| crate::yara::Matcher::new(&c)),
+        }
     }
 
     pub fn scan_file(&self, path: &Path) -> ScanResult {
@@ -110,6 +119,30 @@ impl Scanner {
         if res.severity >= 8 {
             res.verdict = Verdict::Infected;
             return res;
+        }
+        #[cfg(feature = "yara")]
+        if let Some(m) = self.yara.as_ref().filter(|_| !crate::yara::is_rule_file(path)) {
+            match m.scan(path) {
+                Ok(hits) => {
+                    for h in &hits {
+                        let what = if h.description.is_empty() { String::new() } else { format!(": {}", h.description) };
+                        res.reasons.push(format!("YARA rule {}{what}", h.rule));
+                    }
+                    if let Some(h) = hits.iter().find(|h| h.threat) {
+                        res.threat = format!("YARA.{}", h.rule);
+                        res.severity = 9;
+                        res.verdict = Verdict::Infected;
+                        return res;
+                    }
+                    if let Some(h) = hits.first() {
+                        if res.severity < 6 {
+                            res.threat = format!("YARA.{}", h.rule);
+                            res.severity = 6;
+                        }
+                    }
+                }
+                Err(e) => res.reasons.push(format!("YARA rules skipped: {e}")),
+            }
         }
         let heur = heuristics::analyze(path, &sample);
         res.reasons.extend(heur.reasons);

@@ -35,6 +35,7 @@ enum Msg {
 #[derive(Clone)]
 enum Ask {
     ScanPath,
+    YaraImport,
     Unlock,
     NewPass,
     ConfirmPass(String),
@@ -62,6 +63,8 @@ struct App {
     path: String,
     scanning: bool,
     scan_full: bool,
+    /// Number of YARA rules in use.
+    yara_rules: usize,
     /// File the running scan last looked at.
     current: String,
     scanned: usize,
@@ -97,7 +100,7 @@ impl App {
         let settings = Settings::load();
         let pw_opts = PasswordOptions::default();
         let mut app = App {
-            tab: 0, path: downloads(), scanning: false, scan_full: false, current: String::new(), scanned: 0, findings: vec![],
+            tab: 0, path: downloads(), scanning: false, scan_full: false, yara_rules: bloodstone_core::yara::status().rules, current: String::new(), scanned: 0, findings: vec![],
             scan_state: ListState::default(), rx: None, cancel: Arc::new(AtomicBool::new(false)),
             q_items: vec![], q_state: ListState::default(), autostart: vec![], a_state: ListState::default(),
             settings, as_stop: None, as_rx: None, as_status: "off".into(),
@@ -271,6 +274,17 @@ impl App {
         let vpath = vault::default_path();
         match ask {
             Ask::ScanPath => self.path = input,
+            Ask::YaraImport => {
+                self.status = match bloodstone_core::yara::import(std::path::Path::new(input.trim())) {
+                    Ok((n, skipped)) => {
+                        let st = bloodstone_core::yara::status();
+                        let extra = if skipped.is_empty() { String::new() } else { format!(" Skipped {} that didn't compile: {}", skipped.len(), skipped.join("; ")) };
+                        format!("Imported {n} YARA rule file(s); {} rules active.{extra}", st.rules)
+                    }
+                    Err(e) => format!("YARA import failed: {e}"),
+                };
+                self.yara_rules = bloodstone_core::yara::status().rules;
+            }
             Ask::Unlock => match Vault::unlock(&vpath, &input) {
                 Ok(v) => {
                     self.vault = Some(v);
@@ -416,6 +430,9 @@ impl App {
                 }
                 KeyCode::Char('s') => self.start_scan(false),
                 KeyCode::Char('F') => self.start_scan(true),
+                KeyCode::Char('y') if bloodstone_core::yara::AVAILABLE => {
+                    self.ask(Ask::YaraImport, "YARA rule file or folder to import", false, "");
+                }
                 KeyCode::Char('x') => self.cancel.store(true, Ordering::Relaxed),
                 KeyCode::Enter => self.quarantine_selected(),
                 KeyCode::Char('A') => self.change_autoscan(|s| s.autoscan.enabled = !s.autoscan.enabled),
@@ -603,6 +620,13 @@ pub fn run() -> std::io::Result<()> {
                         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
                             break;
                         }
+                        if k.modifiers.contains(KeyModifiers::CONTROL) {
+                            // Ctrl+U clears a prompt; other Ctrl keys aren't text.
+                            if let (Some(p), KeyCode::Char('u')) = (app.prompt.as_mut(), k.code) {
+                                p.buf.clear();
+                            }
+                            continue;
+                        }
                         app.key(k.code);
                     }
                 }
@@ -669,7 +693,8 @@ fn draw_scan(f: &mut Frame, app: &mut App, body: Rect) {
     } else {
         app.path.clone()
     };
-    f.render_widget(Paragraph::new(text).block(block("Paths, ; between several (e edit · s scan · F full system scan · x cancel)")), top);
+    let yara = if !bloodstone_core::yara::AVAILABLE { String::new() } else { format!(" · y import YARA ({} rules)", app.yara_rules) };
+    f.render_widget(Paragraph::new(text).block(block(&format!("Paths, ; between several (e edit · s scan · F full system scan · x cancel{yara})"))), top);
     let a = &app.settings.autoscan;
     let line = Line::from(vec![
         Span::styled(if a.enabled { "● on " } else { "○ off" }, Style::new().fg(if a.enabled { GOOD } else { DIM })),
