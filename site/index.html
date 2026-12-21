@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodStone: open-source malware scanner and authenticator</title>
+<meta name="description" content="An open-source malware scanner, two-factor authenticator and set of security tools for Windows, macOS, Linux and Android. Written in Rust and Kotlin.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#"><img src="favicon.svg" alt="" width="22" height="22">BloodStone</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#android">Android</a>
+      <a href="#terminal">Terminal</a>
+      <a href="#get">Get it</a>
+      <a href="https://github.com/developer1-vd/bloodstone-antivirus">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero wrap">
+  <p class="eyebrow">Open source · MIT license · v0.3</p>
+  <h1>A malware scanner and authenticator you can read the source of.</h1>
+  <p class="lede">BloodStone scans files and apps for known threats, keeps your two-factor codes encrypted on your device,
+    and includes a few everyday security tools. It runs on Windows, macOS, Linux and Android, as a desktop app,
+    a terminal app and a command-line tool.</p>
+  <div class="actions">
+    <a class="btn primary" href="#get">Get BloodStone</a>
+    <a class="btn" href="https://github.com/developer1-vd/bloodstone-antivirus">View the source</a>
+  </div>
+  <figure class="shot">
+    <img src="img/gui-overview.png" width="1060" height="720" alt="BloodStone desktop app showing the overview page after a scan">
+  </figure>
+</section>
+
+<section id="features" class="wrap">
+  <h2>What it does</h2>
+  <div class="grid">
+    <article>
+      <h3>Scan</h3>
+      <p>Checks files and folders against a list of known-bad files, signature rules and scored heuristics.
+        Drop files onto the window or pick a folder.</p>
+    </article>
+    <article>
+      <h3>Real-time protection</h3>
+      <p>Watches the folders you choose and checks new or changed files within seconds.</p>
+    </article>
+    <article>
+      <h3>Scheduled scans</h3>
+      <p>Flip one switch and choose an interval from 15 minutes to 24 hours. It scans right away, then repeats.</p>
+    </article>
+    <article>
+      <h3>Quarantine</h3>
+      <p>Threats are stored encoded so they can't run. Restore them to where they were, or delete them.</p>
+    </article>
+    <article>
+      <h3>Startup items</h3>
+      <p>Lists what launches at login or on a schedule on Windows, macOS and Linux, and points out entries
+        that use tricks common in malware.</p>
+    </article>
+    <article>
+      <h3>Tools</h3>
+      <p>Password generator, a strength check that stays on your device, file checksums with a compare
+        field, and secure delete on desktop.</p>
+    </article>
+  </div>
+</section>
+
+<section id="authenticator" class="wrap split">
+  <div>
+    <h2>A built-in authenticator</h2>
+    <p>Time-based one-time codes for any site that supports authenticator apps.</p>
+    <ul class="ticks">
+      <li>Add accounts from a QR code image: open a file, paste a screenshot, or drop it on the window.
+        Dark-mode QR codes work too.</li>
+      <li>Or type the setup key, or paste an <code>otpauth://</code> link.</li>
+      <li>On desktop, codes are encrypted with your passphrase (Argon2id and ChaCha20-Poly1305) and lock
+        after 5 minutes of inactivity.</li>
+      <li>On Android, the key stays in the phone's Keystore and you unlock with your fingerprint, face or
+        screen lock.</li>
+    </ul>
+  </div>
+  <figure class="shot">
+    <img src="img/gui-authenticator.png" width="1060" height="720" alt="Authenticator page with three accounts and their current codes" loading="lazy">
+  </figure>
+</section>
+
+<section id="android" class="wrap">
+  <h2>On Android</h2>
+  <p class="narrow">The same scanner rules, authenticator and tools in a native app. It checks installed apps for
+    risky permission combinations and apps from outside the Play Store, scans a folder you choose, and can run
+    on a schedule in the background. It notifies you only when it finds something.</p>
+  <figure class="shot wide">
+    <img src="img/android.png" width="2213" height="1178" alt="Four Android screens: Overview, Scan results, Authenticator in dark theme, and Tools" loading="lazy">
+  </figure>
+</section>
+
+<section id="terminal" class="wrap split">
+  <div>
+    <h2>In the terminal</h2>
+    <p>Run <code>bloodstone</code> for a full terminal app with the same five areas, or use the commands
+      directly in scripts. Exit codes tell you when something was found.</p>
+    <p>Copying codes works over SSH in most modern terminals.</p>
+  </div>
+<pre class="term"><code><span class="c"># scan, quarantining threats (exit code 1 if any)</span>
+bloodstone scan ~/Downloads -q
+
+<span class="c"># scan now, then every hour</span>
+bloodstone autoscan ~/Downloads --every 60 -q
+
+<span class="c"># two-factor codes</span>
+bloodstone 2fa import qr-screenshot.png
+bloodstone 2fa
+
+<span class="c"># tools</span>
+bloodstone genpass -l 24
+bloodstone hash ubuntu.iso --expect &lt;sha256&gt;</code></pre>
+</section>
+
+<section id="how" class="wrap">
+  <h2>How detection works</h2>
+  <ol class="steps">
+    <li><strong>Known files.</strong> Exact SHA-256 matches against a list of known-bad files.</li>
+    <li><strong>Signatures.</strong> Rules for reverse shells, PowerShell download commands, PHP web shells,
+      credential dumpers, ransom notes and the EICAR test file. Desktop and Android share one rule file.</li>
+    <li><strong>Heuristics.</strong> Scored checks for packed programs, programs disguised as documents,
+      double extensions like <code>invoice.pdf.exe</code>, and obfuscated scripts. These are marked
+      for you to review, not removed.</li>
+  </ol>
+  <div class="note">
+    <h3>Where it stands</h3>
+    <p>BloodStone is a young project, not a replacement for a commercial antivirus. Real-time protection checks
+      watched folders often rather than hooking into the system, there's no cloud reputation service, and
+      the built-in rule set is small. You can add your own rules with <code>bloodstone update</code>.</p>
+  </div>
+</section>
+
+<section id="get" class="wrap">
+  <h2>Get BloodStone</h2>
+  <p class="narrow">There are no signed releases yet. Build it from source, or download a test build from the latest
+    <a href="https://github.com/developer1-vd/bloodstone-antivirus/actions/workflows/ci.yml">CI run</a>
+    (you'll need to be signed in to GitHub).</p>
+  <div class="grid two">
+    <article>
+      <h3>Windows, macOS, Linux</h3>
+      <p>Needs <a href="https://rustup.rs">Rust</a>.</p>
+<pre><code>git clone https://github.com/developer1-vd/bloodstone-antivirus
+cd bloodstone-antivirus
+cargo build --release</code></pre>
+      <p class="small">Produces <code>bloodstone</code> (command line and terminal app) and <code>bloodstone-gui</code> in <code>target/release</code>.</p>
+    </article>
+    <article>
+      <h3>Android 8.0 or newer</h3>
+      <p>Needs JDK 17 and the Android SDK.</p>
+<pre><code>cd bloodstone-antivirus/android
+./gradlew assembleDebug</code></pre>
+      <p class="small">The APK is written to <code>app/build/outputs/apk/debug</code>.</p>
+    </article>
+  </div>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <span>BloodStone is open source under the MIT license.</span>
+  <a href="https://github.com/developer1-vd/bloodstone-antivirus">Source on GitHub</a>
+</footer>
+</body>
+</html>

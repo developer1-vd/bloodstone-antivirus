@@ -3,6 +3,9 @@
 An open-source antivirus and security toolkit written in Rust. It has a desktop app and a terminal UI
 for Windows, macOS and Linux, and an Android app.
 
+Website: https://developer1-vd.github.io/bloodstone-antivirus/ (source in `site/`, deployed by
+`.github/workflows/pages.yml` on pushes to `main`).
+
 ![Overview](docs/gui-overview.png)
 
 ## What's inside
