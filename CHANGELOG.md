@@ -48,7 +48,7 @@ https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 
 ## 0.0.3 (2026-12-21)
 
-Published as 0.3.0: its tag, file names and the programs themselves carry that number.
+First published as 0.3.0; the programs in it still report that version number.
 
 First published release, with downloads for Windows, macOS (Apple silicon and Intel), Linux and
 Android.
