@@ -18,13 +18,15 @@ android {
 
     // Release signing comes from the environment (set by the release workflow from repository secrets).
     // Without it, assembleRelease produces an unsigned APK.
-    val keystore = System.getenv("BLOODSTONE_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    // Unset GitHub secrets arrive as empty strings, so treat blank as missing.
+    fun env(name: String) = System.getenv(name)?.takeIf { it.isNotBlank() }
+    val keystore = env("BLOODSTONE_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
         if (keystore != null) create("release") {
             storeFile = keystore
-            storePassword = System.getenv("BLOODSTONE_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("BLOODSTONE_KEY_ALIAS")
-            keyPassword = System.getenv("BLOODSTONE_KEY_PASSWORD") ?: System.getenv("BLOODSTONE_KEYSTORE_PASSWORD")
+            storePassword = env("BLOODSTONE_KEYSTORE_PASSWORD")
+            keyAlias = env("BLOODSTONE_KEY_ALIAS") ?: "bloodstone"
+            keyPassword = env("BLOODSTONE_KEY_PASSWORD") ?: env("BLOODSTONE_KEYSTORE_PASSWORD")
         }
     }
 

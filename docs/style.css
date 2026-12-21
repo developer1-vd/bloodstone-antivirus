@@ -82,5 +82,14 @@ footer.foot { display: flex; justify-content: space-between; flex-wrap: wrap; ga
   nav a:not(:last-child) { display: none; }
   .grid { grid-template-columns: 1fr; }
 }
-h3.sub { margin-top: 8px; }
-#get .actions { margin: 20px 0 32px; }
+h3.sub { margin-top: 40px; }
+
+.downloads { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 20px; }
+.dl { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; transition: border-color .15s; }
+.dl:hover { border-color: var(--muted); }
+.dl.suggested { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.dl-name { font-weight: 620; }
+.dl-sub { color: var(--muted); font-size: 0.9rem; }
+.dl-file { margin-top: 10px; color: var(--accent); font-size: 0.9rem; font-weight: 560; }
+.dl-file::before { content: "Download · "; }
+.dl-more { margin-top: 14px; max-width: 78ch; }

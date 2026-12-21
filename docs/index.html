@@ -31,7 +31,7 @@
     and includes a few everyday security tools. It runs on Windows, macOS, Linux and Android, as a desktop app,
     a terminal app and a command-line tool.</p>
   <div class="actions">
-    <a class="btn primary" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/latest">Download</a>
+    <a class="btn primary" id="hero-download" href="#get">Download</a>
     <a class="btn" href="https://github.com/developer1-vd/bloodstone-antivirus">View the source</a>
   </div>
   <figure class="shot">
@@ -143,13 +143,39 @@ bloodstone hash ubuntu.iso --expect &lt;sha256&gt;</code></pre>
 
 <section id="get" class="wrap">
   <h2>Get BloodStone</h2>
-  <p class="narrow">Download the latest version for Windows, macOS, Linux or Android from the
-    <a href="https://github.com/developer1-vd/bloodstone-antivirus/releases/latest">releases page</a>.
-    Each release lists SHA-256 checksums so you can check your download. The builds aren't code-signed yet,
-    so Windows and macOS warn the first time you open them; the release notes say how to continue.</p>
-  <div class="actions">
-    <a class="btn primary" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/latest">Download the latest release</a>
+  <p class="narrow">Version <span data-version>0.3.0</span>. Free and open source. Each desktop download has the desktop app
+    and the command-line tool.</p>
+  <div class="downloads">
+    <a class="dl" data-os="windows" data-asset="windows-x86_64\.zip$" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/download/v0.3.0/bloodstone-0.3.0-windows-x86_64.zip">
+      <span class="dl-name">Windows</span>
+      <span class="dl-sub">Windows 10 and 11, 64-bit</span>
+      <span class="dl-file"><span data-size>9.9 MB</span> · <span data-ext>zip</span></span>
+    </a>
+    <a class="dl" data-os="mac-arm" data-asset="macos-arm64\.tar\.gz$" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/download/v0.3.0/bloodstone-0.3.0-macos-arm64.tar.gz">
+      <span class="dl-name">macOS · Apple silicon</span>
+      <span class="dl-sub">Macs with M1 or later</span>
+      <span class="dl-file"><span data-size>8.5 MB</span> · <span data-ext>tar.gz</span></span>
+    </a>
+    <a class="dl" data-os="mac-intel" data-asset="macos-x86_64\.tar\.gz$" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/download/v0.3.0/bloodstone-0.3.0-macos-x86_64.tar.gz">
+      <span class="dl-name">macOS · Intel</span>
+      <span class="dl-sub">Macs with an Intel processor</span>
+      <span class="dl-file"><span data-size>9.1 MB</span> · <span data-ext>tar.gz</span></span>
+    </a>
+    <a class="dl" data-os="linux" data-asset="linux-x86_64\.tar\.gz$" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/download/v0.3.0/bloodstone-0.3.0-linux-x86_64.tar.gz">
+      <span class="dl-name">Linux</span>
+      <span class="dl-sub">x86_64, glibc 2.35 or newer</span>
+      <span class="dl-file"><span data-size>11.9 MB</span> · <span data-ext>tar.gz</span></span>
+    </a>
+    <a class="dl" data-os="android" data-asset="android(-debug)?\.apk$" href="https://github.com/developer1-vd/bloodstone-antivirus/releases/download/v0.3.0/bloodstone-0.3.0-android.apk">
+      <span class="dl-name">Android</span>
+      <span class="dl-sub">Android 8.0 or newer</span>
+      <span class="dl-file"><span data-size>2.4 MB</span> · <span data-ext>apk</span></span>
+    </a>
   </div>
+  <p class="small dl-more"><a href="https://github.com/developer1-vd/bloodstone-antivirus/releases/latest">All files, SHA-256 checksums and release notes</a>.
+    The builds aren't code-signed yet, so Windows and macOS warn the first time you open them. On Windows, choose
+    <em>More info</em>, then <em>Run anyway</em>. On macOS, right-click the app and choose <em>Open</em>. On Android, allow
+    installs from your browser or file manager when asked.</p>
   <h3 class="sub">Or build it from source</h3>
   <div class="grid two">
     <article>
@@ -175,5 +201,43 @@ cargo build --release</code></pre>
   <span>BloodStone is open source under the MIT license.</span>
   <a href="https://github.com/developer1-vd/bloodstone-antivirus">Source on GitHub</a>
 </footer>
+<script>
+// Point the hero button at this visitor's system, and keep the download links on the newest release.
+(function () {
+  var ua = navigator.userAgent, os = null, label = null;
+  if (/Android/i.test(ua)) { os = "android"; label = "Android"; }
+  else if (/iPhone|iPad|iPod/i.test(ua)) { os = null; }
+  else if (/Windows/i.test(ua)) { os = "windows"; label = "Windows"; }
+  else if (/Mac/i.test(ua)) { os = "mac"; label = "macOS"; }
+  else if (/Linux|X11/i.test(ua)) { os = "linux"; label = "Linux"; }
+  var hero = document.getElementById("hero-download");
+  if (label) hero.textContent = "Download for " + label;
+  document.querySelectorAll(".dl").forEach(function (a) {
+    if (os && a.dataset.os.indexOf(os) === 0) a.classList.add("suggested");
+  });
+  if (os === "windows" || os === "linux" || os === "android") {
+    var card = document.querySelector('.dl[data-os="' + os + '"]');
+    if (card) hero.href = card.href;
+  }
+
+  fetch("https://api.github.com/repos/developer1-vd/bloodstone-antivirus/releases/latest")
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+    .then(function (rel) {
+      var version = (rel.tag_name || "").replace(/^v/, "");
+      if (version) document.querySelectorAll("[data-version]").forEach(function (e) { e.textContent = version; });
+      document.querySelectorAll(".dl").forEach(function (a) {
+        var re = new RegExp(a.dataset.asset);
+        var asset = (rel.assets || []).filter(function (x) { return re.test(x.name); })[0];
+        if (!asset) return;
+        a.href = asset.browser_download_url;
+        a.querySelector("[data-size]").textContent = (asset.size / 1048576).toFixed(1) + " MB";
+      });
+      if (os === "windows" || os === "linux" || os === "android") {
+        hero.href = document.querySelector('.dl[data-os="' + os + '"]').href;
+      }
+    })
+    .catch(function () { /* keep the built-in links */ });
+})();
+</script>
 </body>
 </html>
