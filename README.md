@@ -223,7 +223,7 @@ signatures, QR decoding, vault and quarantine round trips, the app risk model, t
 downloads live malware, so run it only in a throwaway VM or container. The samples are never run
 and are deleted afterwards.
 
-Result for 0.3.1 (December 2026), against 60 families and 391 files, mostly Windows programs plus
+Result for 0.0.4 (December 2026), against 60 families and 391 files, mostly Windows programs plus
 Linux, macOS and Android samples:
 
 - **Desktop engine: 3 of 60 families (5%).** It caught a Linux ransomware's PHP backdoor and a

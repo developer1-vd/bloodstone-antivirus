@@ -3,7 +3,9 @@
 All notable changes to BloodStone. Dates are UTC. The website shows the same list at
 https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 
-## 0.3.1 (2026-12-21)
+## 0.0.4 (2026-12-21)
+
+The release after 0.3.0. Its version number is 0.0.4, not 0.3.1.
 
 ### Added
 - **Full system scan** on desktop (every drive on Windows, `/` on macOS and Linux, skipping virtual

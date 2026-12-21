@@ -97,7 +97,7 @@
     ]
   },
   "trusted": {
-    "_comment": "SHA-256 of BloodStone's own published program files. 0.3.0 stored its rules in plain text, so newer rules would otherwise flag those copies. From 0.3.1 the rules are encoded and the running program is recognised automatically.",
+    "_comment": "SHA-256 of BloodStone's own published program files. 0.3.0 stored its rules in plain text, so newer rules would otherwise flag those copies. From 0.0.4 the rules are encoded and the running program is recognised automatically.",
     "bc584a668bc4f19a9b0b00ecab9a08a5d945a8f2c138873b0e3fee56b82721f8": "BloodStone 0.3.0 (Linux, bloodstone)",
     "bcc121cbc38919b57a349c21b870b68864a3b67e8d0d15b48da39dd36b059c7e": "BloodStone 0.3.0 (Linux, bloodstone-gui)",
     "fab56160a5ba90d249089a0854e1b9a59c91a2bc74c98042d74a25ee4c63dd47": "BloodStone 0.3.0 (macOS arm64, bloodstone)",
