@@ -37,8 +37,15 @@ struct DbFile {
     patterns: Vec<PatternDef>,
 }
 
-/// Built-in rules, shared with the Android app (`signatures/builtin.json`).
-const BUILTIN_JSON: &str = include_str!("../../../signatures/builtin.json");
+/// Built-in rules, shared with the Android app (`signatures/builtin.json`). Stored XOR-encoded by
+/// `build.rs` so BloodStone's own binaries don't match their own rules.
+const BUILTIN_ENCODED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin.sig"));
+const BUILTIN_KEY: &[u8] = b"BloodStone signature encoding";
+
+pub(crate) fn builtin_json() -> String {
+    let plain: Vec<u8> = BUILTIN_ENCODED.iter().enumerate().map(|(i, b)| b ^ BUILTIN_KEY[i % BUILTIN_KEY.len()]).collect();
+    String::from_utf8(plain).expect("builtin signatures are UTF-8")
+}
 
 fn compile(src: &str) -> Result<Regex, regex::Error> {
     regex::bytes::RegexBuilder::new(src).case_insensitive(true).dot_matches_new_line(true).build()
@@ -52,7 +59,7 @@ pub struct SignatureDb {
 
 impl Default for SignatureDb {
     fn default() -> Self {
-        let file: DbFile = serde_json::from_str(BUILTIN_JSON).expect("builtin signatures are valid JSON");
+        let file: DbFile = serde_json::from_str(&builtin_json()).expect("builtin signatures are valid JSON");
         let patterns: Vec<PatternRule> = file
             .patterns
             .into_iter()

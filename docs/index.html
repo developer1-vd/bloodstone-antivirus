@@ -18,6 +18,7 @@
       <a href="#android">Android</a>
       <a href="#terminal">Terminal</a>
       <a href="#get">Get it</a>
+      <a href="changelog.html">Changelog</a>
       <a href="https://github.com/developer1-vd/bloodstone-antivirus">GitHub</a>
     </nav>
   </div>
@@ -137,7 +138,10 @@ bloodstone hash ubuntu.iso --expect &lt;sha256&gt;</code></pre>
     <h3>Where it stands</h3>
     <p>BloodStone is a young project, not a replacement for a commercial antivirus. Real-time protection checks
       watched folders often rather than hooking into the system, there's no cloud reputation service, and
-      the built-in rule set is small. You can add your own rules with <code>bloodstone update</code>.</p>
+      the built-in rule set is small. In a test against 60 real malware families, the desktop engine caught 3, and
+      most compiled malware such as WannaCry or Emotet went undetected. The Android app check flagged 3 of the 4 Android
+      families. Details are in the <a href="https://github.com/developer1-vd/bloodstone-antivirus#how-well-it-detects">README</a>.
+      You can add your own rules with <code>bloodstone update</code>.</p>
   </div>
 </section>
 
@@ -199,7 +203,7 @@ cargo build --release</code></pre>
 
 <footer class="wrap foot">
   <span>BloodStone is open source under the MIT license.</span>
-  <a href="https://github.com/developer1-vd/bloodstone-antivirus">Source on GitHub</a>
+  <span class="foot-links"><a href="changelog.html">Changelog</a> <a href="https://github.com/developer1-vd/bloodstone-antivirus">Source on GitHub</a></span>
 </footer>
 <script>
 // Point the hero button at this visitor's system, and keep the download links on the newest release.

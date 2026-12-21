@@ -93,3 +93,15 @@ h3.sub { margin-top: 40px; }
 .dl-file { margin-top: 10px; color: var(--accent); font-size: 0.9rem; font-weight: 560; }
 .dl-file::before { content: "Download · "; }
 .dl-more { margin-top: 14px; max-width: 78ch; }
+nav a[aria-current="page"] { color: var(--text); }
+.foot-links { display: flex; gap: 20px; }
+.changelog .hero { padding-top: 48px; }
+.changelog .eyebrow a { color: var(--muted); text-decoration: none; }
+.release { padding-top: 40px; max-width: 76ch; }
+.release h2 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.release .when { font-size: 0.95rem; font-weight: 400; color: var(--muted); }
+.release h3 { margin-top: 20px; font-size: 1rem; }
+.release ul { padding-left: 1.2em; margin: 8px 0; }
+.release li { margin-bottom: 8px; color: var(--muted); }
+.release li strong { color: var(--text); font-weight: 600; }
+.release p { color: var(--muted); }

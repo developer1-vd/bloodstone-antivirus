@@ -12,9 +12,9 @@
     },
     {
       "name": "Tool.Mimikatz",
-      "regex": "sekurlsa::logonpasswords|gentilkiwi|mimikatz",
+      "regex": "sekurlsa::logonpasswords|gentilkiwi|invoke-mimikatz",
       "severity": 9,
-      "description": "Credential-dumping tool markers"
+      "description": "Mimikatz credential-dumping tool (author tag or command strings)"
     },
     {
       "name": "Script.PS.DownloadCradle",
@@ -70,5 +70,30 @@
       "severity": 6,
       "description": "Premium-SMS fraud indicator"
     }
-  ]
+  ],
+  "heuristics": {
+    "_comment": "Strings counted by the desktop heuristics: Windows/Linux API names often used by malware, and packer markers.",
+    "apis": [
+      "VirtualAllocEx",
+      "WriteProcessMemory",
+      "CreateRemoteThread",
+      "SetWindowsHookEx",
+      "NtUnmapViewOfSection",
+      "IsDebuggerPresent",
+      "URLDownloadToFile",
+      "WinExec",
+      "ptrace",
+      "LD_PRELOAD",
+      "/etc/shadow",
+      "keylog"
+    ],
+    "packers": [
+      "UPX!",
+      "UPX0",
+      "MPRESS",
+      ".aspack",
+      "Themida",
+      "VMProtect"
+    ]
+  }
 }

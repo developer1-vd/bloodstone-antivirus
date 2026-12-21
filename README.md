@@ -189,13 +189,38 @@ passphrase changes, the password tools, checksums and secure delete. On Android:
 signatures, QR decoding, vault and quarantine round trips, the app risk model, the installed-app scan
 (Robolectric), and renders of every screen in light and dark themes.
 
+## How well it detects
+
+`scripts/malware-benchmark.py` downloads real malware samples from
+[theZoo](https://github.com/ytisf/theZoo), scans them, and reports which families were caught. It
+downloads live malware, so run it only in a throwaway VM or container. The samples are never run
+and are deleted afterwards.
+
+Result for 0.3.1 (December 2026), against 60 families and 391 files, mostly Windows programs plus
+Linux, macOS and Android samples:
+
+- **Desktop engine: 3 of 60 families (5%).** It caught a Linux ransomware's PHP backdoor and a
+  Mimikatz build by signature, and flagged one APT loader for review by its API calls and packer.
+  Ordinary compiled malware such as WannaCry, Emotet or Zeus was not detected: the built-in rules
+  target scripts and a few tools, and the known-file list holds only the EICAR test file.
+- **Android app check: 3 of 4 Android families.** Judged by the permissions they request, 6 of the
+  7 malicious APKs would be flagged once installed. This check also flags some legitimate apps
+  that use SMS or accessibility features.
+- **False alarms:** none across about 6,400 ordinary files (system programs and libraries, Python's
+  standard library, the Android build tools).
+
+The biggest gains would come from a large list of known-malware hashes (for example abuse.ch
+MalwareBazaar, which needs a free API key) and from YARA rules.
+
 ## Status
 
-This is v0.3, a foundation rather than a replacement for a commercial product. It has no kernel-level
-on-access hooks (real-time protection polls watched folders), no cloud reputation feed, and the built-in
-signature set is small.
+This is v0.3, a foundation rather than a replacement for a commercial product. It has no
+kernel-level on-access hooks (real-time protection polls watched folders), no cloud reputation
+feed, and, as measured above, it misses most compiled malware.
 
 What has been checked: the core tests, the CLI, the TUI and the GUI (both themes) have been run on
-Linux, and the Windows and macOS builds type-check. They have not yet been run on those systems. The
-Android app builds (debug and minified release), passes its unit tests and lint, and its screens were
-rendered and reviewed; it has not yet been run on a phone or emulator.
+Linux, and release builds for Windows and macOS are produced by CI. They have not been run on those
+systems by hand. The Android app builds (debug and minified release), passes its unit tests and
+lint, and its screens were rendered and reviewed; it has not yet been run on a phone or emulator.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.

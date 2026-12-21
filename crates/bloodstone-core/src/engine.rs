@@ -46,7 +46,9 @@ pub struct Scanner {
 
 impl Scanner {
     pub fn new(db: SignatureDb) -> Self {
-        Scanner { db, threshold: DEFAULT_THRESHOLD, exclude: vec![] }
+        // BloodStone's own data folder holds the user's signature file (plain rule text), the
+        // encoded quarantine and settings; scanning it would only report BloodStone's own rules.
+        Scanner { db, threshold: DEFAULT_THRESHOLD, exclude: vec![crate::quarantine::home_dir()] }
     }
 
     fn excluded(&self, p: &Path) -> bool {

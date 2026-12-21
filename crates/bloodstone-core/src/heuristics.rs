@@ -16,11 +16,24 @@ const MAGICS: &[(&[u8], &str)] = &[
 const EXEC_EXT: &[&str] = &["exe", "dll", "scr", "com", "bat", "cmd", "ps1", "vbs", "js", "jse", "wsf", "msi", "jar", "apk", "sh", "command", "app", "pkg", "dmg", "lnk", "hta"];
 const DOC_EXT: &[&str] = &["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "txt", "mp3", "mp4", "zip"];
 const SCRIPT_EXT: &[&str] = &["ps1", "vbs", "js", "sh", "bat", "cmd", "php", "py"];
-const APIS: &[&str] = &[
-    "VirtualAllocEx", "WriteProcessMemory", "CreateRemoteThread", "SetWindowsHookEx", "NtUnmapViewOfSection",
-    "IsDebuggerPresent", "URLDownloadToFile", "WinExec", "ptrace", "LD_PRELOAD", "/etc/shadow", "keylog",
-];
-const PACKERS: &[&str] = &["UPX!", "UPX0", "MPRESS", ".aspack", "Themida", "VMProtect"];
+/// API names and packer markers, kept in the encoded rule file so they don't appear in BloodStone's
+/// own binary (which would make BloodStone look suspicious to itself).
+#[derive(serde::Deserialize, Default)]
+struct Lists {
+    #[serde(default)]
+    apis: Vec<String>,
+    #[serde(default)]
+    packers: Vec<String>,
+}
+fn lists() -> &'static Lists {
+    #[derive(serde::Deserialize)]
+    struct File {
+        #[serde(default)]
+        heuristics: Lists,
+    }
+    static L: OnceLock<Lists> = OnceLock::new();
+    L.get_or_init(|| serde_json::from_str::<File>(&crate::signatures::builtin_json()).map(|f| f.heuristics).unwrap_or_default())
+}
 
 #[derive(Default, Debug)]
 pub struct Heuristic {
@@ -52,11 +65,11 @@ pub fn sniff(head: &[u8]) -> Option<&'static str> {
 
 fn api_matcher() -> &'static AhoCorasick {
     static M: OnceLock<AhoCorasick> = OnceLock::new();
-    M.get_or_init(|| AhoCorasick::new(APIS).unwrap())
+    M.get_or_init(|| AhoCorasick::new(&lists().apis).unwrap())
 }
 fn packer_matcher() -> &'static AhoCorasick {
     static M: OnceLock<AhoCorasick> = OnceLock::new();
-    M.get_or_init(|| AhoCorasick::new(PACKERS).unwrap())
+    M.get_or_init(|| AhoCorasick::new(&lists().packers).unwrap())
 }
 fn blob_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -93,14 +106,14 @@ pub fn analyze(path: &Path, data: &[u8]) -> Heuristic {
         }
         let mut seen = std::collections::BTreeSet::new();
         for m in api_matcher().find_iter(data) {
-            seen.insert(APIS[m.pattern().as_usize()]);
+            seen.insert(lists().apis[m.pattern().as_usize()].as_str());
         }
         if seen.len() >= 3 {
             let list: Vec<_> = seen.iter().take(5).copied().collect();
             h.add((2 + seen.len() as u32).min(6), format!("suspicious API cluster: {}", list.join(", ")));
         }
         if let Some(m) = packer_matcher().find(data) {
-            h.add(1, format!("packer marker {}", PACKERS[m.pattern().as_usize()]));
+            h.add(1, format!("packer marker {}", lists().packers[m.pattern().as_usize()]));
         }
     } else if kind.is_some_and(|k| k.starts_with("Script")) || SCRIPT_EXT.contains(&ext.as_str()) {
         let head = &data[..data.len().min(200_000)];
