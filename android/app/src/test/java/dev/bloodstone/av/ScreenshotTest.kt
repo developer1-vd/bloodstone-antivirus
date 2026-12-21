@@ -38,7 +38,7 @@ class ScreenshotTest {
     @get:Rule val rule = createComposeRule()
 
     private val now = 1_766_300_000_000L
-    private val clean = ScanUi(LastScan(now - 12 * 60_000, 143, 212, emptyList(), emptyList(), true), folderName = "Download", scheduleEnabled = true, intervalMinutes = 180)
+    private val clean = ScanUi(LastScan(now - 12 * 60_000, 143, 212, emptyList(), emptyList(), true), folders = listOf("Download"), scheduleEnabled = true, intervalMinutes = 180)
     private val found = ScanUi(
         LastScan(
             now - 3 * 60_000, 143, 212,
@@ -49,7 +49,7 @@ class ScreenshotTest {
             ),
             false,
         ),
-        folderName = "Download",
+        folders = listOf("Download", "DCIM"),
         quarantine = listOf(QItem("q1", "eicar.com", "Test.EICAR", "p", now - 3 * 60_000)),
     )
     private val accounts = listOf(
@@ -67,10 +67,10 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    @Test fun overviewClean() = shot("overview-light", false, Tab.OVERVIEW) { OverviewScreen(clean, {}, {}, {}, {}, {}, now = now) }
-    @Test fun overviewFoundDark() = shot("overview-dark", true, Tab.OVERVIEW) { OverviewScreen(found, {}, {}, {}, {}, {}, now = now) }
+    @Test fun overviewClean() = shot("overview-light", false, Tab.OVERVIEW) { OverviewScreen(clean, {}, {}, {}, {}, {}, {}, now = now) }
+    @Test fun overviewFoundDark() = shot("overview-dark", true, Tab.OVERVIEW) { OverviewScreen(found, {}, {}, {}, {}, {}, {}, now = now) }
     @Test fun overviewScanning() = shot("overview-scanning", false, Tab.OVERVIEW) {
-        OverviewScreen(ScanUi(running = true, progress = "Checking files (48) · holiday.jpg"), {}, {}, {}, {}, {}, now = now)
+        OverviewScreen(ScanUi(running = true, progress = "Checking files (48) · holiday.jpg"), {}, {}, {}, {}, {}, {}, now = now)
     }
     @Test fun scanResults() = shot("scan-light", false, Tab.SCAN) { ScanScreen(found, {}, {}, {}, {}, {}, {}, {}, {}, now = now) }
     @Test fun scanResultsDark() = shot("scan-dark", true, Tab.SCAN) { ScanScreen(found, {}, {}, {}, {}, {}, {}, {}, {}, now = now) }

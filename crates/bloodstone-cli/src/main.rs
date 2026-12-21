@@ -22,8 +22,12 @@ struct Cli {
 enum Cmd {
     /// Scan files or folders
     Scan {
-        #[arg(required = true)]
+        /// Files and folders to scan (any number)
+        #[arg(required_unless_present = "full")]
         paths: Vec<PathBuf>,
+        /// Full system scan: every drive on Windows, `/` on macOS and Linux (can take hours)
+        #[arg(long, conflicts_with = "paths")]
+        full: bool,
         /// Quarantine infected files
         #[arg(short, long)]
         quarantine: bool,
@@ -174,43 +178,52 @@ fn main() -> ExitCode {
 fn run(cmd: Cmd) -> Result<u8, String> {
     let io = |e: std::io::Error| e.to_string();
     match cmd {
-        Cmd::Scan { paths, quarantine, exclude, threshold, verbose, json } => {
-            let mut sc = Scanner::new(SignatureDb::load(Some(&user_db_path())));
+        Cmd::Scan { paths, full, quarantine, exclude, threshold, verbose, json } => {
+            let db = SignatureDb::load(Some(&user_db_path()));
+            let mut sc = if full { Scanner::for_full_scan(db) } else { Scanner::new(db) };
             sc.threshold = threshold;
-            sc.exclude = exclude;
+            sc.exclude.extend(exclude);
+            let roots = if full { bloodstone_core::system_roots() } else { paths };
+            if let Some(p) = roots.iter().find(|p| !p.exists()) {
+                return Err(format!("{}: no such file or directory", p.display()));
+            }
+            if full && !json {
+                let list: Vec<String> = roots.iter().map(|r| r.display().to_string()).collect();
+                eprintln!("Full system scan of {}. This can take a long time; press Ctrl+C to stop.", list.join(", "));
+            }
             let q = if quarantine { Some(Quarantine::open(None).map_err(io)?) } else { None };
-            let (mut total, mut inf, mut sus, mut errs) = (0, 0, 0, 0);
+            // A full scan can see millions of files: JSON then lists findings only.
+            let keep_all = json && !full;
             let mut all = vec![];
             let t0 = Instant::now();
-            for p in &paths {
-                if !p.exists() {
-                    return Err(format!("{}: no such file or directory", p.display()));
+            let sum = sc.scan_paths(&roots, None, |r| {
+                if !json {
+                    print_result(r, verbose);
                 }
-                for r in sc.scan(p, None, |r| if !json { print_result(r, verbose) }) {
-                    total += 1;
-                    match r.verdict {
-                        Verdict::Infected => {
-                            inf += 1;
-                            if let Some(q) = &q {
-                                match q.add(&r.path, &r.threat) {
-                                    Ok(it) => println!("{}", color("2", &format!("            moved to quarantine ({})", it.id))),
-                                    Err(e) => eprintln!("   quarantine failed: {e}"),
-                                }
-                            }
+                if keep_all && r.verdict != Verdict::Skipped {
+                    all.push(r.clone());
+                }
+            });
+            let (mut inf, mut sus) = (0, 0);
+            for r in &sum.findings {
+                if r.verdict == Verdict::Infected {
+                    inf += 1;
+                    if let Some(q) = &q {
+                        match q.add(&r.path, &r.threat) {
+                            Ok(it) => eprintln!("{}", color("2", &format!("moved to quarantine: {} ({})", r.path.display(), it.id))),
+                            Err(e) => eprintln!("quarantine failed for {}: {e}", r.path.display()),
                         }
-                        Verdict::Suspicious => sus += 1,
-                        Verdict::Error => errs += 1,
-                        _ => {}
                     }
-                    if json {
-                        all.push(r);
-                    }
+                } else {
+                    sus += 1;
                 }
             }
             if json {
-                println!("{}", serde_json::to_string_pretty(&all).unwrap());
+                let out = if keep_all { &all } else { &sum.findings };
+                println!("{}", serde_json::to_string_pretty(out).unwrap());
             }
-            eprintln!("\n{total} files checked in {:.1}s: {inf} threats, {sus} to review, {errs} errors", t0.elapsed().as_secs_f32());
+            let total = sum.checked + sum.errors;
+            eprintln!("\n{total} files checked in {:.1}s: {inf} threats, {sus} to review, {} errors", t0.elapsed().as_secs_f32(), sum.errors);
             Ok((inf > 0) as u8)
         }
         Cmd::Watch { paths, quarantine, interval } => {

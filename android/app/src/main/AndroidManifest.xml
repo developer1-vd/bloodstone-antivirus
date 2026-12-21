@@ -7,6 +7,12 @@
         tools:ignore="QueryAllPackagesPermission" />
     <!-- Lets "Uninstall" open the system uninstall dialog. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Full scan: reads every file in shared storage to check it, and moves threats to quarantine.
+         Android 11+ grants this as "All files access" in Settings; Android 8-10 use the storage permission. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- Only used when a scheduled scan finds something. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -15,6 +21,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/Theme.BloodStone">

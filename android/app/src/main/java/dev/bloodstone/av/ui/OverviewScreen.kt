@@ -33,6 +33,7 @@ import dev.bloodstone.av.data.Prefs
 fun OverviewScreen(
     s: ScanUi,
     onScan: () -> Unit,
+    onFullScan: () -> Unit,
     onSchedule: (Boolean) -> Unit,
     onInterval: (Int) -> Unit,
     onReview: () -> Unit,
@@ -55,13 +56,14 @@ fun OverviewScreen(
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 10.dp))
             }
             Spacer(Modifier.height(6.dp))
-            if (last == null) Muted("Run a scan to check your installed apps" + if (s.folderName != null) " and ${s.folderName}." else ".")
+            if (last == null) Muted("Run a scan to check your installed apps" + if (s.folders.isNotEmpty()) " and ${folderList(s.folders)}." else ".")
             else {
                 val what = buildList {
                     add(plural(last.appsChecked, "app"))
-                    if (last.filesChecked > 0 || s.folderName != null) add(plural(last.filesChecked, "file"))
+                    if (last.filesChecked > 0 || s.folders.isNotEmpty() || last.full) add(plural(last.filesChecked, "file"))
                 }.joinToString(" and ")
-                Muted("${if (last.scheduled) "Scheduled scan" else "Last scan"} ${ago(last.time, now)} · $what checked")
+                val kind = when { last.full -> "Full scan"; last.scheduled -> "Scheduled scan"; else -> "Last scan" }
+                Muted("$kind ${ago(last.time, now)} · $what checked")
                 if (last.quarantined > 0) Muted("${plural(last.quarantined, "file")} moved to quarantine")
             }
             Spacer(Modifier.height(16.dp))
@@ -71,7 +73,12 @@ fun OverviewScreen(
                 Muted(s.progress ?: "Scanning")
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onScan) { Text("Scan now") }
-                if (attention > 0) OutlinedButton(onReview) { Text("Review") }
+                OutlinedButton(onFullScan) { Text("Full scan") }
+                if (attention > 0) TextButton(onReview) { Text("Review") }
+            }
+            if (!s.running) {
+                Spacer(Modifier.height(6.dp))
+                Muted("Full scan checks every file in your phone's storage and SD card. It can take a while.")
             }
         }
 
@@ -104,10 +111,19 @@ fun OverviewScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Files", style = MaterialTheme.typography.bodyLarge)
-                    Muted(s.folderName?.let { "In $it and its subfolders" } ?: "No folder chosen")
+                    Muted(if (s.folders.isEmpty()) "No folders chosen. A full scan checks all of them." else "In ${folderList(s.folders)} and ${if (s.folders.size == 1) "its" else "their"} subfolders")
                 }
-                TextButton(onChooseFolder) { Text(if (s.folderName == null) "Choose folder" else "Change") }
+                TextButton(onChooseFolder) { Text("Add folder") }
             }
         }
     }
+}
+
+/** "Download", "Download and DCIM", "Download, DCIM and 2 more". */
+internal fun folderList(names: List<String>): String = when (names.size) {
+    0 -> ""
+    1 -> names[0]
+    2 -> "${names[0]} and ${names[1]}"
+    3 -> "${names[0]}, ${names[1]} and ${names[2]}"
+    else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
 }

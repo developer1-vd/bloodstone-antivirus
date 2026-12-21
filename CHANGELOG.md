@@ -5,19 +5,31 @@ https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 
 ## 0.3.1 (not yet released)
 
+### Added
+- **Full system scan** on desktop (every drive on Windows, `/` on macOS and Linux, skipping virtual
+  folders such as `/proc`) and on Android (all shared storage and SD cards, after you allow "All
+  files access"). In the app, the terminal app (`F`) and the command line (`bloodstone scan --full`).
+- **Custom scans**: choose several files and folders and scan them together. The desktop app has a
+  list with Add folders, Add files and a typed path; the terminal app takes paths separated by `;`;
+  Android keeps a list of folders instead of one.
+- Scan progress shows the file being checked.
+- `scripts/malware-benchmark.py` measures detection against real malware samples from theZoo.
+  First result: 3 of 60 families detected on desktop (5%). On Android, the app check flags 3 of
+  the 4 Android families. See "How well it detects" in the README.
+- A changelog page on the website, and direct download links for each platform.
+
 ### Fixed
 - **BloodStone flagged itself.** Its own program files and README were detected as the Mimikatz
   credential-dumping tool, because the built-in rules were stored in the program as plain text and
   matched themselves. With automatic quarantine on, scanning a folder that held BloodStone could
   quarantine BloodStone. The rules are now stored encoded inside the program, BloodStone skips its
   own data folder, and the Mimikatz rule no longer fires on documents that merely mention the name.
+  BloodStone also recognises its own files by hash: the running program, every 0.3.0 download (which
+  newer rules would otherwise still flag) and its signature list.
+- `--exclude` with a relative path (`-x target`) skipped nothing; it now matches. Excluding a folder
+  also no longer stops BloodStone from skipping its own data folder.
+- Long file paths in the desktop findings list pushed the quarantine button off screen.
 - The release workflow no longer fails to sign the Android app when the key alias secret is blank.
-
-### Added
-- `scripts/malware-benchmark.py` measures detection against real malware samples from theZoo.
-  First result: 3 of 60 families detected on desktop (5%). On Android, the app check flags 3 of
-  the 4 Android families. See "How well it detects" in the README.
-- A changelog page on the website, and direct download links for each platform.
 
 ## 0.3.0 (2026-12-21)
 

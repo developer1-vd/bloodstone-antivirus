@@ -14,8 +14,8 @@ fn own_binary_is_clean() {
 #[test]
 fn rule_text_is_not_stored_in_plain_text() {
     let bytes = std::fs::read(env!("CARGO_BIN_EXE_bloodstone")).unwrap();
-    for needle in [&b"gentilkiwi"[..], b"EICAR-STANDARD", b"dev/tcp", b"sendTextMessage"] {
-        assert!(!bytes.windows(needle.len()).any(|w| w == needle), "{} found in binary", String::from_utf8_lossy(needle));
+    for needle in [concat!("gentil", "kiwi"), concat!("EICAR-", "STANDARD"), concat!("dev/", "tcp"), concat!("sendText", "Message")] {
+        assert!(!bytes.windows(needle.len()).any(|w| w == needle.as_bytes()), "{needle} found in binary");
     }
 }
 

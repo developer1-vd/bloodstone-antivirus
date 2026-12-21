@@ -185,6 +185,15 @@ pub fn pick_folder(title: &str) -> Option<std::path::PathBuf> {
     rfd::FileDialog::new().set_title(title).pick_folder()
 }
 
+/// Several folders at once (where the system dialog allows it).
+pub fn pick_folders(title: &str) -> Vec<std::path::PathBuf> {
+    rfd::FileDialog::new().set_title(title).pick_folders().unwrap_or_default()
+}
+
+pub fn pick_files(title: &str) -> Vec<std::path::PathBuf> {
+    rfd::FileDialog::new().set_title(title).pick_files().unwrap_or_default()
+}
+
 /// A file dropped onto the window (egui 0.38 represents these as a trait object).
 pub type Dropped = std::sync::Arc<dyn egui::DroppedFile + Send + Sync>;
 
@@ -202,4 +211,15 @@ pub fn ago(unix: u64) -> String {
         3600..=86399 => format!("{} h ago", d / 3600),
         _ => format!("{} days ago", d / 86400),
     }
+}
+
+/// "/very/long/…/path/file.txt": keeps the start and the end, which say where and what.
+pub fn middle_ellipsis(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max || max < 9 { return s.to_string(); }
+    let head = (max - 1) / 3;
+    let tail = max - 1 - head;
+    let start: String = s.chars().take(head).collect();
+    let end: String = s.chars().skip(n - tail).collect();
+    format!("{start}…{end}")
 }

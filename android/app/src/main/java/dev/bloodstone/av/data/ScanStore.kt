@@ -16,6 +16,8 @@ data class LastScan(
     val apps: List<AppItem>,
     val files: List<FileItem>,
     val scheduled: Boolean,
+    /** A full scan of shared storage, not just the chosen folders. */
+    val full: Boolean = false,
 ) {
     /** Files still needing attention (not moved to quarantine). */
     val openFiles get() = files.filter { it.quarantinedId == null }
@@ -42,11 +44,11 @@ class ScanStore(private val file: File) {
                     it.getString("threat"), strs(it.getJSONArray("reasons")), it.optString("qid").ifEmpty { null })
             }
         }
-        LastScan(o.getLong("time"), o.getInt("appsChecked"), o.getInt("filesChecked"), apps, files, o.optBoolean("scheduled"))
+        LastScan(o.getLong("time"), o.getInt("appsChecked"), o.getInt("filesChecked"), apps, files, o.optBoolean("scheduled"), o.optBoolean("full"))
     }.getOrNull()
 
     fun save(s: LastScan) {
-        val o = JSONObject().put("time", s.time).put("appsChecked", s.appsChecked).put("filesChecked", s.filesChecked).put("scheduled", s.scheduled)
+        val o = JSONObject().put("time", s.time).put("appsChecked", s.appsChecked).put("filesChecked", s.filesChecked).put("scheduled", s.scheduled).put("full", s.full)
         o.put("apps", JSONArray().apply {
             s.apps.forEach { put(JSONObject().put("pkg", it.packageName).put("label", it.label).put("level", it.level.name).put("reasons", JSONArray(it.reasons))) }
         })

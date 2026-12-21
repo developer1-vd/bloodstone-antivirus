@@ -1,6 +1,10 @@
 package dev.bloodstone.av
 
 import android.Manifest
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import dev.bloodstone.av.scan.DeviceScanner
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -53,13 +57,21 @@ class MainActivity : FragmentActivity() {
     }
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         inPicker = false
-        uri?.let(vm::setFolder)
+        uri?.let(vm::addFolder)
     }
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         inPicker = false
         uri?.let(vm::checksum)
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askStorage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        inPicker = false
+        afterStorageRequest(granted)
+    }
+
+    /** A full scan waits for storage access (granted in Settings on Android 11+). */
+    private var fullScanPending = false
+    private var explainFullScan by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,7 +102,7 @@ class MainActivity : FragmentActivity() {
                 AppScaffold(tab, { tab = it }, auth is AuthUi.Unlocked, vm::lock, { adding = true }, snackbar) {
                     when (tab) {
                         Tab.OVERVIEW -> OverviewScreen(
-                            scan, vm::scanNow,
+                            scan, { vm.scanNow() }, onFullScan = ::fullScan,
                             onSchedule = { on -> if (on) requestNotifications(); vm.setSchedule(on) },
                             onInterval = vm::setInterval, onReview = { tab = Tab.SCAN }, onChooseFolder = ::chooseFolder, now = now,
                         )
@@ -99,7 +111,7 @@ class MainActivity : FragmentActivity() {
                             onUninstall = { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${it.packageName}"))) },
                             onAppDetails = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${it.packageName}"))) },
                             onQuarantine = vm::quarantineFile, onRestore = vm::restore, onDelete = vm::deleteQuarantined,
-                            onChooseFolder = ::chooseFolder, onClearFolder = vm::clearFolder, onAutoQuarantine = vm::setAutoQuarantine, now = now,
+                            onChooseFolder = ::chooseFolder, onRemoveFolder = vm::removeFolder, onAutoQuarantine = vm::setAutoQuarantine, now = now,
                         )
                         Tab.AUTH -> AuthenticatorScreen(
                             auth, now, ::unlock,
@@ -116,6 +128,19 @@ class MainActivity : FragmentActivity() {
                     onKey = { keyDialog = true },
                 )
                 if (keyDialog) SetupKeyDialog({ keyDialog = false }, vm::addFromKey)
+                if (explainFullScan) AlertDialog(
+                    onDismissRequest = { explainFullScan = false },
+                    title = { Text("Allow access to all files?") },
+                    text = {
+                        Text(
+                            "A full scan reads every file in your phone's storage and SD card to check it, and moves threats to quarantine. " +
+                                "Files are checked on the phone; nothing is uploaded." +
+                                if (Build.VERSION.SDK_INT >= 30) "\n\nAndroid will open a settings page. Turn on \"Allow access to manage all files\", then come back." else ""
+                        )
+                    },
+                    confirmButton = { TextButton({ explainFullScan = false; requestStorage() }) { Text("Continue") } },
+                    dismissButton = { TextButton({ explainFullScan = false }) { Text("Not now") } },
+                )
             }
         }
     }
@@ -143,6 +168,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         vm.reload()
+        if (fullScanPending && Build.VERSION.SDK_INT >= 30) { inPicker = false; afterStorageRequest(DeviceScanner.hasStorageAccess(this)) }
         val can = BiometricManager.from(this).canAuthenticate(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
         vm.setScreenLockAvailable(can == BiometricManager.BIOMETRIC_SUCCESS)
     }
@@ -155,6 +181,27 @@ class MainActivity : FragmentActivity() {
     private fun chooseFolder() {
         inPicker = true
         pickFolder.launch(null)
+    }
+
+    private fun fullScan() {
+        if (DeviceScanner.hasStorageAccess(this)) vm.scanNow(full = true) else explainFullScan = true
+    }
+
+    private fun requestStorage() {
+        fullScanPending = true
+        inPicker = true
+        if (Build.VERSION.SDK_INT >= 30) {
+            val own = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+            runCatching { startActivity(own) }.onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        } else askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }
+
+    private fun afterStorageRequest(granted: Boolean) {
+        if (!fullScanPending) return
+        fullScanPending = false
+        vm.refreshStorageAccess()
+        if (granted) vm.scanNow(full = true)
+        else vm.say("Full scan needs access to all files. Scan now still checks your apps and chosen folders.")
     }
 
     private fun requestNotifications() {

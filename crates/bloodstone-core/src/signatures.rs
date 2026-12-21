@@ -35,6 +35,9 @@ struct DbFile {
     hashes: HashMap<String, String>,
     #[serde(default)]
     patterns: Vec<PatternDef>,
+    /// SHA-256 -> name of BloodStone's own released files, never reported (built-in file only).
+    #[serde(default, skip_serializing)]
+    trusted: HashMap<String, String>,
 }
 
 /// Built-in rules, shared with the Android app (`signatures/builtin.json`). Stored XOR-encoded by
@@ -53,6 +56,8 @@ fn compile(src: &str) -> Result<Regex, regex::Error> {
 
 pub struct SignatureDb {
     pub hashes: HashMap<String, String>,
+    /// BloodStone's own files: published releases plus the running program and its sibling binaries.
+    pub trusted: HashMap<String, String>,
     pub patterns: Vec<PatternRule>,
     builtin_count: usize,
 }
@@ -65,7 +70,11 @@ impl Default for SignatureDb {
             .into_iter()
             .map(|p| PatternRule { regex: compile(&p.regex).expect("builtin regex"), name: p.name, source: p.regex, severity: p.severity, description: p.description })
             .collect();
-        SignatureDb { hashes: file.hashes, builtin_count: patterns.len(), patterns }
+        let mut trusted: HashMap<String, String> = file.trusted.into_iter().filter(|(k, _)| !k.starts_with('_')).collect();
+        trusted.extend(own_binaries());
+        // The signature list itself, wherever a copy lies (a source checkout, an unpacked APK).
+        trusted.insert(sha256_hex(builtin_json().as_bytes()), format!("BloodStone {} signature list", crate::VERSION));
+        SignatureDb { hashes: file.hashes, trusted, builtin_count: patterns.len(), patterns }
     }
 }
 
@@ -104,6 +113,7 @@ impl SignatureDb {
     pub fn save_user_db(&self, path: &Path) -> Result<(), String> {
         let file = DbFile {
             hashes: self.hashes.iter().filter(|(h, _)| h.as_str() != EICAR_SHA256).map(|(a, b)| (a.clone(), b.clone())).collect(),
+            trusted: HashMap::new(),
             patterns: self.patterns[self.builtin_count..]
                 .iter()
                 .map(|r| PatternDef { name: r.name.clone(), regex: r.source.clone(), severity: r.severity, description: r.description.clone() })
@@ -114,4 +124,25 @@ impl SignatureDb {
         }
         std::fs::write(path, serde_json::to_string_pretty(&file).unwrap()).map_err(|e| e.to_string())
     }
+}
+
+/// SHA-256 of the running BloodStone program, so a scan never reports BloodStone itself whatever
+/// version or build is running. Only the running file is trusted: trusting files by name would let
+/// anything named `bloodstone.exe` hide. Computed once.
+fn own_binaries() -> HashMap<String, String> {
+    use std::sync::OnceLock;
+    static OWN: OnceLock<HashMap<String, String>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        let mut out = HashMap::new();
+        if let Some(bytes) = std::env::current_exe().ok().and_then(|p| std::fs::read(p).ok()) {
+            out.insert(sha256_hex(&bytes), format!("BloodStone {} (running program)", crate::VERSION));
+        }
+        out
+    })
+    .clone()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }

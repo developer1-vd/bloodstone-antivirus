@@ -61,6 +61,9 @@ struct App {
     tab: usize,
     path: String,
     scanning: bool,
+    scan_full: bool,
+    /// File the running scan last looked at.
+    current: String,
     scanned: usize,
     findings: Vec<ScanResult>,
     scan_state: ListState,
@@ -94,7 +97,7 @@ impl App {
         let settings = Settings::load();
         let pw_opts = PasswordOptions::default();
         let mut app = App {
-            tab: 0, path: downloads(), scanning: false, scanned: 0, findings: vec![],
+            tab: 0, path: downloads(), scanning: false, scan_full: false, current: String::new(), scanned: 0, findings: vec![],
             scan_state: ListState::default(), rx: None, cancel: Arc::new(AtomicBool::new(false)),
             q_items: vec![], q_state: ListState::default(), autostart: vec![], a_state: ListState::default(),
             settings, as_stop: None, as_rx: None, as_status: "off".into(),
@@ -120,31 +123,43 @@ impl App {
     }
 
     // ---------- scanning ----------
-    fn start_scan(&mut self) {
+    /// Scan the paths in the path field (several can be separated with `;`), or the whole system.
+    fn start_scan(&mut self, full: bool) {
         if self.scanning {
             return;
         }
-        let root = PathBuf::from(self.path.trim());
-        if !root.exists() {
-            self.status = format!("Path not found: {}", root.display());
+        let roots: Vec<PathBuf> = if full {
+            bloodstone_core::system_roots()
+        } else {
+            self.path.split(';').map(str::trim).filter(|p| !p.is_empty()).map(PathBuf::from).collect()
+        };
+        if roots.is_empty() {
+            self.status = "Type a path first (e to edit).".into();
+            return;
+        }
+        if let Some(p) = roots.iter().find(|p| !p.exists()) {
+            self.status = format!("Path not found: {}", p.display());
             return;
         }
         let (tx, rx) = mpsc::channel();
         self.cancel = Arc::new(AtomicBool::new(false));
         let cancel = self.cancel.clone();
         std::thread::spawn(move || {
-            let sc = Scanner::new(SignatureDb::load(Some(&user_db_path())));
-            sc.scan(&root, Some(&cancel), |r| {
+            let db = SignatureDb::load(Some(&user_db_path()));
+            let sc = if full { Scanner::for_full_scan(db) } else { Scanner::new(db) };
+            sc.scan_paths(&roots, Some(&cancel), |r| {
                 let _ = tx.send(Msg::Result(r.clone()));
             });
             let _ = tx.send(Msg::Done);
         });
         self.rx = Some(rx);
         self.scanning = true;
+        self.scan_full = full;
         self.scanned = 0;
+        self.current.clear();
         self.findings.clear();
         self.scan_state.select(None);
-        self.status = "Scanning… (x to cancel)".into();
+        self.status = if full { "Full system scan running. This can take a long time (x to cancel)." } else { "Scanning… (x to cancel)" }.into();
     }
 
     fn stop_autoscan(&mut self) {
@@ -187,6 +202,7 @@ impl App {
                 match m {
                     Msg::Result(r) => {
                         self.scanned += 1;
+                        self.current = r.path.display().to_string();
                         if matches!(r.verdict, Verdict::Infected | Verdict::Suspicious) {
                             self.findings.push(r);
                             if self.scan_state.selected().is_none() {
@@ -201,7 +217,9 @@ impl App {
                 self.scanning = false;
                 self.rx = None;
                 let bad = self.findings.iter().filter(|r| r.verdict == Verdict::Infected).count();
-                self.status = format!("Scan finished: {} files, {bad} infected, {} suspicious.", self.scanned, self.findings.len() - bad);
+                let what = if self.scan_full { "Full system scan" } else { "Scan" };
+                let stopped = if self.cancel.load(Ordering::Relaxed) { " (cancelled)" } else { "" };
+                self.status = format!("{what} finished{stopped}: {} files, {bad} infected, {} suspicious.", self.scanned, self.findings.len() - bad);
             }
         }
         let mut refresh = false;
@@ -394,9 +412,10 @@ impl App {
             0 => match code {
                 KeyCode::Char('e') | KeyCode::Char('/') => {
                     let p = self.path.clone();
-                    self.ask(Ask::ScanPath, "Folder or file to scan", false, &p);
+                    self.ask(Ask::ScanPath, "Files or folders to scan (separate several with ;)", false, &p);
                 }
-                KeyCode::Char('s') => self.start_scan(),
+                KeyCode::Char('s') => self.start_scan(false),
+                KeyCode::Char('F') => self.start_scan(true),
                 KeyCode::Char('x') => self.cancel.store(true, Ordering::Relaxed),
                 KeyCode::Enter => self.quarantine_selected(),
                 KeyCode::Char('A') => self.change_autoscan(|s| s.autoscan.enabled = !s.autoscan.enabled),
@@ -644,8 +663,13 @@ fn draw(f: &mut Frame, app: &mut App) {
 
 fn draw_scan(f: &mut Frame, app: &mut App, body: Rect) {
     let [top, auto, list, detail] = Layout::vertical([Constraint::Length(3), Constraint::Length(3), Constraint::Min(3), Constraint::Length(6)]).areas(body);
-    let state = if app.scanning { format!("  scanning… {} files", app.scanned) } else { String::new() };
-    f.render_widget(Paragraph::new(format!("{}{state}", app.path)).block(block("Path (e edit · s scan · x cancel)")), top);
+    let text = if app.scanning {
+        let what = if app.scan_full { "full system scan" } else { "scanning" };
+        format!("{what}… {} files  {}", app.scanned, app.current)
+    } else {
+        app.path.clone()
+    };
+    f.render_widget(Paragraph::new(text).block(block("Paths, ; between several (e edit · s scan · F full system scan · x cancel)")), top);
     let a = &app.settings.autoscan;
     let line = Line::from(vec![
         Span::styled(if a.enabled { "● on " } else { "○ off" }, Style::new().fg(if a.enabled { GOOD } else { DIM })),

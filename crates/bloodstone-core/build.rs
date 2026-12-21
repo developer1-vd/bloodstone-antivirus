@@ -1,5 +1,5 @@
-//! Embeds `signatures/builtin.json` XOR-encoded, so the rule text (for example "gentilkiwi" or a
-//! reverse-shell pattern) never appears in BloodStone's own binaries. Otherwise BloodStone would
+//! Embeds `signatures/builtin.json` XOR-encoded, so the rule text (for example the Mimikatz author
+//! tag or a reverse-shell pattern) never appears in BloodStone's own binaries. Otherwise BloodStone would
 //! detect itself, as every antivirus would if it shipped its signatures in plain text.
 use std::{env, fs, path::Path};
 

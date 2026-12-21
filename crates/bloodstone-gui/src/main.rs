@@ -29,7 +29,15 @@ struct App {
     page: Page,
     settings: Settings,
     // manual scanning
-    scan_path: String,
+    /// Files and folders chosen on the Scan page.
+    scan_targets: Vec<PathBuf>,
+    /// Path being typed on the Scan page, added to the targets with Enter or "Add".
+    scan_input: String,
+    /// What the running or last scan covered, for status lines ("Downloads", "the whole system").
+    scan_label: String,
+    scan_full: bool,
+    /// File the running scan last looked at.
+    scan_current: String,
     scanning: bool,
     scanned: usize,
     findings: Vec<ScanResult>,
@@ -110,7 +118,7 @@ impl App {
         let mut app = App {
             page: Page::Dashboard,
             settings,
-            scan_path: downloads.display().to_string(),
+            scan_targets: vec![downloads.clone()], scan_input: String::new(), scan_label: String::new(), scan_full: false, scan_current: String::new(),
             scanning: false, scanned: 0, findings: vec![], selected: None, rx: None,
             cancel: Arc::new(AtomicBool::new(false)), last_summary: None, last_scan_unix: None,
             as_stop: None, as_rx: None, as_status: AsStatus::Off, as_last: None, as_log: vec![], as_run_quarantined: 0, as_new: String::new(),
@@ -199,33 +207,54 @@ impl App {
     }
 
     // ---------- manual scan ----------
-    fn start_scan(&mut self, ctx: &egui::Context, path: String) {
+    /// Scan the given files and folders, or the whole system when `full` is set.
+    fn start_scan(&mut self, ctx: &egui::Context, roots: Vec<PathBuf>, full: bool) {
         if self.scanning { return; }
-        let root = PathBuf::from(path.trim());
-        if !root.exists() {
-            self.toast = format!("Path not found: {}", root.display());
+        let roots = if full { bloodstone_core::system_roots() } else { roots };
+        if roots.is_empty() {
+            self.toast = "Add a file or folder to scan first.".into();
             return;
         }
-        self.scan_path = path;
+        if let Some(p) = roots.iter().find(|p| !p.exists()) {
+            self.toast = format!("Not found: {}", p.display());
+            return;
+        }
+        self.scan_label = if full {
+            "the whole system".into()
+        } else if roots.len() == 1 {
+            roots[0].display().to_string()
+        } else {
+            format!("{} locations", roots.len())
+        };
         let (tx, rx) = mpsc::channel();
         self.cancel = Arc::new(AtomicBool::new(false));
         let cancel = self.cancel.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let sc = Scanner::new(SignatureDb::load(Some(&user_db_path())));
-            sc.scan(&root, Some(&cancel), |r| {
+            let db = SignatureDb::load(Some(&user_db_path()));
+            let sc = if full { Scanner::for_full_scan(db) } else { Scanner::new(db) };
+            sc.scan_paths(&roots, Some(&cancel), |r| {
                 let _ = tx.send(Msg::Result(r.clone()));
-                ctx.request_repaint();
+                // Findings show at once; progress repaints a few times a second.
+                if matches!(r.verdict, Verdict::Infected | Verdict::Suspicious) { ctx.request_repaint(); } else { ctx.request_repaint_after(Duration::from_millis(150)); }
             });
             let _ = tx.send(Msg::Done);
             ctx.request_repaint();
         });
         self.rx = Some(rx);
         self.scanning = true;
+        self.scan_full = full;
+        self.scan_current.clear();
         self.scanned = 0;
         self.findings.clear();
         self.selected = None;
         self.page = Page::Scan;
+    }
+
+    fn add_targets(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        for p in paths {
+            if !self.scan_targets.contains(&p) { self.scan_targets.push(p); }
+        }
     }
 
     fn toggle_realtime(&mut self, ctx: &egui::Context) {
@@ -270,6 +299,7 @@ impl App {
                 match m {
                     Msg::Result(r) => {
                         self.scanned += 1;
+                        self.scan_current = r.path.display().to_string();
                         if matches!(r.verdict, Verdict::Infected | Verdict::Suspicious) { self.findings.push(r); }
                     }
                     Msg::Done => done = true,
@@ -279,7 +309,10 @@ impl App {
                 self.scanning = false;
                 self.rx = None;
                 let inf = self.findings.iter().filter(|r| r.verdict == Verdict::Infected).count();
-                self.last_summary = Some(summary(self.scanned, inf, 0, self.findings.len() - inf));
+                let mut text = summary(self.scanned, inf, 0, self.findings.len() - inf);
+                if self.scan_full { text = format!("Full system scan: {text}"); }
+                if self.cancel.load(Ordering::Relaxed) { text.push_str(" (stopped early)"); }
+                self.last_summary = Some(text);
                 self.last_scan_unix = Some(unix_now());
             }
         }
@@ -389,7 +422,7 @@ impl App {
             if self.scanning {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(format!("Scanning {} … {} files checked", self.scan_path, self.scanned));
+                    ui.label(format!("Scanning {} … {} files checked", self.scan_label, self.scanned));
                 });
             } else if threats > 0 {
                 status_line(ui, p.danger, format!("{threats} {} found", if threats == 1 { "threat" } else { "threats" }));
@@ -407,11 +440,10 @@ impl App {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!self.scanning, |ui| {
-                    if primary(ui, "Scan Downloads").clicked() { self.start_scan(&ctx, home().join("Downloads").display().to_string()); }
-                    if ui.button("Scan home folder").clicked() { self.start_scan(&ctx, home().display().to_string()); }
-                    if ui.button("Choose folder…").clicked() {
-                        if let Some(f) = pick_folder("Choose a folder to scan") { self.start_scan(&ctx, f.display().to_string()); }
-                    }
+                    if primary(ui, "Scan Downloads").clicked() { self.start_scan(&ctx, vec![home().join("Downloads")], false); }
+                    if ui.button("Scan home folder").clicked() { self.start_scan(&ctx, vec![home()], false); }
+                    if ui.button("Full system scan").on_hover_text("Every drive and folder. Can take an hour or more.").clicked() { self.start_scan(&ctx, vec![], true); }
+                    if ui.button("Choose what to scan…").clicked() { self.page = Page::Scan; }
                 });
             });
         });
@@ -452,25 +484,63 @@ impl App {
 
     fn scan_page(&mut self, ui: &mut egui::Ui) {
         heading(ui, "Scan");
-        ui.horizontal(|ui| {
-            ui.label("Path:");
-            ui.add_enabled(!self.scanning, egui::TextEdit::singleline(&mut self.scan_path).desired_width(ui.available_width() - 200.0));
-            let ctx = ui.ctx().clone();
-            if !self.scanning && ui.button("Browse…").clicked() {
-                if let Some(p) = pick_folder("Choose a folder to scan") { self.scan_path = p.display().to_string(); }
+        let ctx = ui.ctx().clone();
+        card(ui, |ui| {
+            ui.label(RichText::new("Custom scan").strong());
+            weak(ui, "Pick any files and folders; they are scanned together in one run.");
+            ui.add_space(4.0);
+            let mut remove = None;
+            for (i, p) in self.scan_targets.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(p.display().to_string());
+                    if !p.exists() { let w = pal(ui).warn; ui.label(RichText::new("(not found)").color(w).small()); }
+                    if !self.scanning && ui.small_button("Remove").clicked() { remove = Some(i); }
+                });
             }
+            if let Some(i) = remove { self.scan_targets.remove(i); }
+            if self.scan_targets.is_empty() { weak(ui, "Nothing chosen yet."); }
+            ui.add_enabled_ui(!self.scanning, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Add folders…").clicked() { let f = pick_folders("Choose folders to scan"); self.add_targets(f); }
+                    if ui.button("Add files…").clicked() { let f = pick_files("Choose files to scan"); self.add_targets(f); }
+                    let edit = ui.add(egui::TextEdit::singleline(&mut self.scan_input).hint_text("or type a path").desired_width((ui.available_width() - 150.0).max(120.0)));
+                    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if (ui.button("Add").clicked() || enter) && !self.scan_input.trim().is_empty() {
+                        let p = PathBuf::from(self.scan_input.trim());
+                        if p.exists() { self.add_targets([p]); self.scan_input.clear(); } else { self.toast = format!("Not found: {}", p.display()); }
+                    }
+                    if !self.scan_targets.is_empty() && ui.small_button("Clear").clicked() { self.scan_targets.clear(); }
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if self.scanning {
+                    if ui.button("Cancel").clicked() { self.cancel.store(true, Ordering::Relaxed); }
+                } else {
+                    let n = self.scan_targets.len();
+                    let label = if n == 1 { "Scan selected".to_string() } else { format!("Scan {n} selected") };
+                    let go = ui.add_enabled_ui(n > 0, |ui| primary(ui, &label).clicked()).inner;
+                    if go {
+                        let t = self.scan_targets.clone();
+                        self.start_scan(&ctx, t, false);
+                    }
+                    if ui.button("Full system scan").clicked() { self.start_scan(&ctx, vec![], true); }
+                    weak(ui, if cfg!(windows) { "Full scan checks every drive and can take an hour or more." } else { "Full scan checks the whole disk and can take an hour or more." });
+                }
+            });
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
             if self.scanning {
-                if ui.button("Cancel").clicked() { self.cancel.store(true, Ordering::Relaxed); }
-            } else if primary(ui, "Start scan").clicked() {
-                let p = self.scan_path.clone();
-                self.start_scan(&ctx, p);
-            }
+                ui.spinner();
+                ui.label(format!("Scanning {} … {} files checked", self.scan_label, self.scanned));
+            } else if let Some(s) = &self.last_summary { ui.label(s); }
         });
-        ui.horizontal(|ui| {
-            if self.scanning { ui.spinner(); ui.label(format!("Scanning… {} files checked", self.scanned)); }
-            else if let Some(s) = &self.last_summary { ui.label(s); }
-        });
-        weak(ui, "You can also drop a file or folder onto this window to scan it.");
+        if self.scanning && !self.scan_current.is_empty() {
+            let max = (ui.available_width() / 6.0) as usize;
+            ui.label(RichText::new(middle_ellipsis(&self.scan_current, max)).small().color(pal(ui).weak));
+        }
+        weak(ui, "You can also drop files or folders onto this window to scan them.");
         ui.separator();
         let mut to_quarantine = None;
         if self.findings.is_empty() {
@@ -481,7 +551,10 @@ impl App {
                     ui.horizontal(|ui| {
                         let p = pal(ui);
                         if r.verdict == Verdict::Infected { pill(ui, "Threat", p.danger) } else { pill(ui, "Suspicious", p.warn) }
-                        if ui.selectable_label(self.selected == Some(i), r.path.display().to_string()).clicked() {
+                        // Room left after the pill, threat name and button; long paths are shortened in the middle.
+                        let room = (ui.available_width() - 160.0 - 8.0 * r.threat.len() as f32).max(120.0);
+                        let path = middle_ellipsis(&r.path.display().to_string(), (room / 7.5) as usize);
+                        if ui.selectable_label(self.selected == Some(i), path).on_hover_text(r.path.display().to_string()).clicked() {
                             self.selected = Some(i);
                         }
                         ui.label(RichText::new(&r.threat).color(p.weak));
@@ -653,9 +726,8 @@ impl App {
             Page::Authenticator => self.auth.handle_drop(&dropped),
             Page::Utilities => self.tools.handle_drop(&dropped),
             _ => {
-                if let Some(p) = dropped.iter().find_map(dropped_path) {
-                    self.start_scan(ctx, p.display().to_string());
-                }
+                let paths: Vec<PathBuf> = dropped.iter().filter_map(dropped_path).collect();
+                if !paths.is_empty() { self.start_scan(ctx, paths, false); }
             }
         }
     }

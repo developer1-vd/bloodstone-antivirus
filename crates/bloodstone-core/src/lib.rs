@@ -12,7 +12,7 @@ pub mod totp;
 pub mod utils;
 pub mod vault;
 
-pub use engine::{ScanResult, Scanner, Verdict};
+pub use engine::{system_roots, ScanResult, ScanSummary, Scanner, Verdict};
 pub use quarantine::Quarantine;
 pub use signatures::SignatureDb;
 

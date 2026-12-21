@@ -13,12 +13,16 @@ class Signatures(json: String) {
     data class Rule(val name: String, val pattern: Pattern, val severity: Int, val description: String)
 
     val hashes: Map<String, String>
+    /** BloodStone's own released files, never reported. */
+    val trusted: Map<String, String>
     val rules: List<Rule>
 
     init {
         val o = JSONObject(json)
         val h = o.optJSONObject("hashes")
         hashes = h?.keys()?.asSequence()?.associate { it.lowercase() to h.getString(it) } ?: emptyMap()
+        val t = o.optJSONObject("trusted")
+        trusted = t?.keys()?.asSequence()?.filterNot { it.startsWith("_") }?.associate { it.lowercase() to t.getString(it) } ?: emptyMap()
         val arr = o.getJSONArray("patterns")
         rules = (0 until arr.length()).map {
             val p = arr.getJSONObject(it)
@@ -54,6 +58,7 @@ class Signatures(json: String) {
     }
 
     fun judge(name: String, sha256: String, sample: ByteArray): Result {
+        trusted[sha256]?.let { return Result(name, Verdict.CLEAN, "", sha256, listOf("$it, part of BloodStone itself")) }
         hashes[sha256]?.let { return Result(name, Verdict.THREAT, it, sha256, listOf("Matches a known-bad file")) }
         // ISO-8859-1 maps every byte to one char, so byte-oriented regexes behave like the desktop engine.
         val text = String(sample, Charsets.ISO_8859_1)

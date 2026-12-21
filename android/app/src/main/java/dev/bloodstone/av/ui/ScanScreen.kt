@@ -38,7 +38,7 @@ fun ScanScreen(
     onRestore: (QItem) -> Unit,
     onDelete: (QItem) -> Unit,
     onChooseFolder: () -> Unit,
-    onClearFolder: () -> Unit,
+    onRemoveFolder: (Int) -> Unit,
     onAutoQuarantine: (Boolean) -> Unit,
     now: Long = System.currentTimeMillis(),
 ) {
@@ -94,12 +94,21 @@ fun ScanScreen(
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Folder to scan", style = MaterialTheme.typography.bodyLarge)
-                        Muted(s.folderName ?: "None. Only installed apps are checked.")
+                        Text("Folders to scan", style = MaterialTheme.typography.bodyLarge)
+                        if (s.folders.isEmpty()) Muted("None. Scan now checks installed apps only; Full scan checks all storage.")
                     }
-                    if (s.folderName != null) TextButton(onClearFolder) { Text("Remove") }
-                    TextButton(onChooseFolder) { Text(if (s.folderName == null) "Choose" else "Change") }
+                    TextButton(onChooseFolder) { Text("Add folder") }
                 }
+                s.folders.forEachIndexed { i, name ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton({ onRemoveFolder(i) }) { Text("Remove") }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Text("Full scan access", style = MaterialTheme.typography.bodyLarge)
+                Muted(if (s.storageAccess) "Allowed. Full scan reads every file in shared storage to check it; nothing leaves your phone."
+                      else "Not allowed yet. You'll be asked the first time you start a full scan.")
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow("Quarantine threats automatically", "Files rated as threats are moved to quarantine during a scan. Apps are never removed without you.", s.autoQuarantine, onAutoQuarantine)
             }

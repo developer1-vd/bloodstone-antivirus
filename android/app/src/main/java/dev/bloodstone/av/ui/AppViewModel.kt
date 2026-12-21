@@ -45,7 +45,10 @@ data class ScanUi(
     val last: LastScan? = null,
     val running: Boolean = false,
     val progress: String? = null,
-    val folderName: String? = null,
+    /** Names of the folders chosen for scanning. */
+    val folders: List<String> = emptyList(),
+    /** Whether a full scan may read all shared storage (All files access / storage permission). */
+    val storageAccess: Boolean = false,
     val scheduleEnabled: Boolean = false,
     val intervalMinutes: Int = 60,
     val autoQuarantine: Boolean = true,
@@ -77,7 +80,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
-    private fun say(s: String) { _messages.trySend(s) }
+    fun say(s: String) { _messages.trySend(s) }
 
     /** An image shared to the app, imported as soon as the authenticator is unlocked. */
     var pendingShare: Uri? = null
@@ -108,17 +111,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             _scan.update {
                 it.copy(
-                    last = last, folderName = prefs.folderName, scheduleEnabled = prefs.scheduleEnabled,
+                    last = last, folders = prefs.folders.map { f -> f.name }, storageAccess = DeviceScanner.hasStorageAccess(ctx), scheduleEnabled = prefs.scheduleEnabled,
                     intervalMinutes = prefs.intervalMinutes, autoQuarantine = prefs.autoQuarantine, quarantine = quarantine.list().sortedByDescending { q -> q.time },
                 )
             }
         }
     }
 
-    fun scanNow() {
-        _scan.update { it.copy(running = true, progress = "Starting") }
-        ScanWorker.scanNow(ctx)
+    fun scanNow(full: Boolean = false) {
+        _scan.update { it.copy(running = true, progress = if (full) "Starting full scan" else "Starting") }
+        ScanWorker.scanNow(ctx, full)
     }
+
+    fun refreshStorageAccess() = _scan.update { it.copy(storageAccess = DeviceScanner.hasStorageAccess(ctx)) }
 
     fun setSchedule(on: Boolean) {
         prefs.scheduleEnabled = on
@@ -138,22 +143,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _scan.update { it.copy(autoQuarantine = on) }
     }
 
-    fun setFolder(uri: Uri) {
-        runCatching {
-            ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }
-        prefs.folder?.let { old -> if (old != uri) runCatching { ctx.contentResolver.releasePersistableUriPermission(old, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
-        prefs.folder = uri
+    fun addFolder(uri: Uri) {
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        val list = prefs.folders
+        if (list.any { it.uri == uri }) { say("That folder is already in the list"); return }
         val name = androidx.documentfile.provider.DocumentFile.fromTreeUri(ctx, uri)?.name ?: "Selected folder"
-        prefs.folderName = name
-        _scan.update { it.copy(folderName = name) }
+        prefs.folders = list + dev.bloodstone.av.data.Folder(uri, name)
+        _scan.update { it.copy(folders = prefs.folders.map { f -> f.name }) }
     }
 
-    fun clearFolder() {
-        prefs.folder?.let { runCatching { ctx.contentResolver.releasePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
-        prefs.folder = null
-        prefs.folderName = null
-        _scan.update { it.copy(folderName = null) }
+    fun removeFolder(index: Int) {
+        val list = prefs.folders
+        val f = list.getOrNull(index) ?: return
+        runCatching { ctx.contentResolver.releasePersistableUriPermission(f.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        prefs.folders = list.filterIndexed { i, _ -> i != index }
+        _scan.update { it.copy(folders = prefs.folders.map { x -> x.name }) }
     }
 
     fun quarantineFile(item: FileItem) {

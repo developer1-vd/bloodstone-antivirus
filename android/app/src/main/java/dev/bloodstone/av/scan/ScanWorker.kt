@@ -28,12 +28,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** Runs a full scan (installed apps + chosen folder) for both manual and scheduled scans. */
+/** Runs a scan (installed apps + chosen folders, or all shared storage for a full scan) for manual and scheduled scans. */
 class ScanWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val scheduled = inputData.getBoolean(KEY_SCHEDULED, false)
         var last = 0L
-        val result = DeviceScanner(applicationContext).scanAll(scheduled) { text ->
+        val full = inputData.getBoolean(KEY_FULL, false)
+        val result = DeviceScanner(applicationContext).scanAll(scheduled, full) { text ->
             val now = System.currentTimeMillis()
             if (now - last > 250) { last = now; setProgressAsync(workDataOf(KEY_PROGRESS to text)) }
         }
@@ -45,14 +46,16 @@ class ScanWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     companion object {
         const val KEY_PROGRESS = "progress"
         const val KEY_SCHEDULED = "scheduled"
+        const val KEY_FULL = "full"
         const val MANUAL = "manual_scan"
         const val PERIODIC = "scheduled_scan"
         private const val CHANNEL = "scan_results"
 
         fun storeFile(ctx: Context) = File(ctx.filesDir, "last_scan.json")
 
-        fun scanNow(ctx: Context) {
-            WorkManager.getInstance(ctx).enqueueUniqueWork(MANUAL, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<ScanWorker>().build())
+        fun scanNow(ctx: Context, full: Boolean = false) {
+            val req = OneTimeWorkRequestBuilder<ScanWorker>().setInputData(workDataOf(KEY_FULL to full)).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(MANUAL, ExistingWorkPolicy.KEEP, req)
         }
 
         /**

@@ -95,5 +95,16 @@
       "Themida",
       "VMProtect"
     ]
+  },
+  "trusted": {
+    "_comment": "SHA-256 of BloodStone's own published program files. 0.3.0 stored its rules in plain text, so newer rules would otherwise flag those copies. From 0.3.1 the rules are encoded and the running program is recognised automatically.",
+    "bc584a668bc4f19a9b0b00ecab9a08a5d945a8f2c138873b0e3fee56b82721f8": "BloodStone 0.3.0 (Linux, bloodstone)",
+    "bcc121cbc38919b57a349c21b870b68864a3b67e8d0d15b48da39dd36b059c7e": "BloodStone 0.3.0 (Linux, bloodstone-gui)",
+    "fab56160a5ba90d249089a0854e1b9a59c91a2bc74c98042d74a25ee4c63dd47": "BloodStone 0.3.0 (macOS arm64, bloodstone)",
+    "bf1a586b112deec42258264438c1b2b10f5c1c8d98335aa0db7e6aacd3692aac": "BloodStone 0.3.0 (macOS arm64, bloodstone-gui)",
+    "4dc5ba1cc4534082bd260adfc387535b73686e91ca6cb9f0474be313c917f5bb": "BloodStone 0.3.0 (macOS x86_64, bloodstone)",
+    "7121fe3a0437676df931cb27be96d235a16fadad66a917a0ecd5b83ccfac1fb1": "BloodStone 0.3.0 (macOS x86_64, bloodstone-gui)",
+    "76645b66059f477fbaa9f0159b9b2fdc0f932ea29b4d0f76934bba42365a90bd": "BloodStone 0.3.0 (Windows, bloodstone.exe)",
+    "195ef8d2c65a74f7f8e3eeb1bc171bab17a6eceea7560a09e3fe5ecd5be80f90": "BloodStone 0.3.0 (Windows, bloodstone-gui.exe)"
   }
 }

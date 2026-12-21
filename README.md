@@ -49,7 +49,13 @@ repository secrets: `ANDROID_KEYSTORE_BASE64` (the `.jks` file, base64-encoded),
 ## Features
 
 ### Protection
-- **Scan** files and folders on demand, or drop them onto the window.
+- **Custom scan**: pick any mix of files and folders (or drop them onto the window) and scan them in
+  one run.
+- **Full system scan**: every drive on Windows, the whole disk on macOS and Linux. Virtual and system
+  folders with no real files (`/proc`, `/sys`, `/dev`, macOS system volume mirrors) are skipped. Expect
+  it to take a while; it can be cancelled at any time.
+- **Never flags itself**: the rules are stored encoded inside the program, the running program and
+  every published BloodStone build are recognised by hash, and BloodStone's data folder is skipped.
 - **Real-time protection**: watches chosen folders and checks new and changed files within seconds.
 - **Scheduled scan**: turn on the switch and pick an interval (15 minutes to 24 hours). BloodStone scans
   right away, waits the interval, and repeats. The setting is saved and resumes on the next launch.
@@ -101,8 +107,9 @@ Needs JDK 17+ and the Android SDK (`ANDROID_HOME`). Android 8.0 (API 26) or newe
   interval from 15 minutes to 24 hours. Turning it on scans right away, then repeats. Android may delay
   background work to save battery. A notification appears only when a scheduled scan finds something.
 - **Scan**: checks installed apps (often-abused permission combinations, sideloading, known-bad APK
-  hashes) and the files in a folder you choose with the system picker, using the same signatures as the
-  desktop app. Apps can be uninstalled from the result; files can be moved to quarantine, then restored
+  hashes) and the files in the folders you choose with the system picker, using the same signatures as
+  the desktop app. **Full scan** checks every file in shared storage and on SD cards; it asks once for
+  "All files access" (Android 11+) or the storage permission (Android 8 to 10). Apps can be uninstalled from the result; files can be moved to quarantine, then restored
   to their folder or deleted. Optionally, threats are quarantined automatically.
 - **Authenticator**: the same TOTP codes as on desktop. Add an account from a QR screenshot (pick an
   image, paste a copied image or `otpauth://` link, or share a screenshot to BloodStone from any app)
@@ -125,7 +132,7 @@ Tabs: `1` Scan · `2` Quarantine · `3` Startup items (Autostart) · `4` Authent
 
 | Tab | Keys |
 |---|---|
-| Scan | `e` edit path · `s` scan · `x` cancel · `Enter` quarantine selected · `A` scheduled scan on/off · `[` `]` interval |
+| Scan | `e` edit paths (separate several with `;`) · `s` scan · `F` full system scan · `x` cancel · `Enter` quarantine selected · `A` scheduled scan on/off · `[` `]` interval |
 | Quarantine | `r` restore · `d` delete |
 | Authenticator | `Enter` unlock · `a` add (setup key or `otpauth://` link) · `i` import QR image · `c` copy · `d` delete · `l` lock |
 | Utilities | `g` new password · `+`/`-` length · `y` symbols · `c` copy · `t` test a password · `h` hash a file · `v` verify · `x` secure delete |
@@ -136,7 +143,9 @@ Copying uses the terminal clipboard escape (OSC 52), which works in most modern 
 
 ```bash
 bloodstone scan ~/Downloads -q             # scan; -q moves threats to quarantine (exit code 1 if any)
-bloodstone scan . --json                   # machine-readable results
+bloodstone scan ~/Downloads ~/Desktop /mnt/usb   # several files and folders in one run
+bloodstone scan --full                     # full system scan (all drives on Windows, / elsewhere)
+bloodstone scan . --json                   # machine-readable results (with --full: findings only)
 bloodstone watch ~/Downloads -q            # real-time protection in the foreground
 bloodstone autoscan ~/Downloads --every 60 -q   # scan now, then every 60 minutes
 bloodstone autoscan --enable --every 30    # turn on the GUI/TUI scheduled scan setting
