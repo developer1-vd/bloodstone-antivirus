@@ -99,6 +99,13 @@ The GUI follows your system's light or dark setting (override with `BLOODSTONE_T
 It uses the GPU renderer (DirectX 12, Metal or Vulkan) and falls back to OpenGL by itself if that
 can't start. You can force OpenGL with `BLOODSTONE_RENDERER=glow`.
 
+The window has BloodStone's own title bar in the app's colours, showing what's running (a scan, or
+real-time protection). On Windows and Linux it has its own minimise, maximise and close buttons:
+drag the bar to move the window, double-click it to maximise, and drag any edge to resize. On macOS
+the usual traffic-light buttons stay. To use your system's title bar instead (for example with a
+tiling window manager), set `BLOODSTONE_SYSTEM_TITLEBAR=1`. The app icon is drawn by
+`scripts/make-icons.py`, and on Windows it is built into both `.exe` files.
+
 ## Android
 
 ![Android app](docs/android.png)

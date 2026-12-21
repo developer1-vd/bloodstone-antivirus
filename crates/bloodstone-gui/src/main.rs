@@ -2,6 +2,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod auth;
+mod titlebar;
 mod tools;
 mod widgets;
 
@@ -377,13 +378,17 @@ impl App {
     }
 
     fn nav(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.add_space(6.0);
-            logo(ui, 20.0);
-            ui.label(RichText::new("BloodStone").size(17.0).strong());
-        });
-        ui.add_space(18.0);
+        if titlebar::enabled() {
+            ui.add_space(10.0); // the name and logo are in the title bar
+        } else {
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                ui.add_space(6.0);
+                logo(ui, 20.0);
+                ui.label(RichText::new("BloodStone").size(17.0).strong());
+            });
+            ui.add_space(18.0);
+        }
         let p = pal(ui);
         let groups: [(&str, &[(Page, &str)]); 2] = [
             ("Protection", &[(Page::Dashboard, "Overview"), (Page::Scan, "Scan"), (Page::Realtime, "Real-time protection"), (Page::Quarantine, "Quarantine"), (Page::Autostart, "Startup items")]),
@@ -853,6 +858,15 @@ impl eframe::App for App {
         self.auth.tick(&ctx);
         self.handle_drops(&ctx);
         let nav_fill = if ui.visuals().dark_mode { Color32::from_rgb(25, 26, 29) } else { Color32::from_rgb(236, 236, 240) };
+        titlebar::frame(ui);
+        let status = if self.scanning {
+            Some(if self.scan_full { format!("Full system scan · {} files", self.scanned) } else { format!("Scanning · {} files", self.scanned) })
+        } else if self.rt_stop.is_some() {
+            Some("Real-time protection on".to_string())
+        } else {
+            None
+        };
+        titlebar::show(ui, nav_fill, status.as_deref());
         egui::Panel::left("nav").exact_size(210.0).resizable(false).frame(egui::Frame::new().fill(nav_fill).inner_margin(8.0)).show(ui, |ui| self.nav(ui));
         if !self.toast.is_empty() {
             egui::Panel::bottom("toast").show(ui, |ui| {
@@ -886,7 +900,10 @@ fn main() -> eframe::Result {
     // and automatically as a fallback when no wgpu surface can be created (old drivers, VMs, remote desktops).
     let glow = std::env::var("BLOODSTONE_RENDERER").is_ok_and(|v| v.eq_ignore_ascii_case("glow"));
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("BloodStone").with_inner_size([1060.0, 720.0]).with_min_inner_size([800.0, 520.0]).with_drag_and_drop(true),
+        viewport: titlebar::viewport(
+            egui::ViewportBuilder::default().with_title("BloodStone").with_app_id("bloodstone").with_icon(titlebar::icon())
+                .with_inner_size([1060.0, 720.0]).with_min_inner_size([800.0, 520.0]).with_drag_and_drop(true),
+        ),
         renderer: if glow { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu },
         ..Default::default()
     };

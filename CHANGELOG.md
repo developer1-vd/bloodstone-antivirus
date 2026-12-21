@@ -17,6 +17,12 @@ https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
   signatures; rules that rate themselves low (score under 70, hunting tag) are shown for review.
   Common external variables (`filename`, `filepath`, `extension`) are supported, so packs such as
   signature-base load as they are. The benchmark script takes `--yara` to measure a rule pack.
+- **Custom title bar and app icon** in the desktop app. The bar uses the app's colours and shows
+  what's running. On Windows and Linux it has its own window buttons, can be dragged and
+  double-clicked, and the window resizes from any edge; on macOS the native buttons stay.
+  `BLOODSTONE_SYSTEM_TITLEBAR=1` brings back the system title bar. The gem icon (matching the
+  Android launcher icon) shows in the window, the taskbar or dock, and on Windows in Explorer,
+  along with version details.
 - Scan progress shows the file being checked.
 - `scripts/malware-benchmark.py` measures detection against real malware samples from theZoo.
   First result: 3 of 60 families detected on desktop (5%). On Android, the app check flags 3 of
