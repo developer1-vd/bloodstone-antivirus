@@ -5,8 +5,6 @@ https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 
 ## 0.0.4 (2026-12-21)
 
-The release after 0.3.0. Its version number is 0.0.4, not 0.3.1.
-
 ### Added
 - **Full system scan** on desktop (every drive on Windows, `/` on macOS and Linux, skipping virtual
   folders such as `/proc`) and on Android (all shared storage and SD cards, after you allow "All
@@ -37,7 +35,7 @@ The release after 0.3.0. Its version number is 0.0.4, not 0.3.1.
   matched themselves. With automatic quarantine on, scanning a folder that held BloodStone could
   quarantine BloodStone. The rules are now stored encoded inside the program, BloodStone skips its
   own data folder, and the Mimikatz rule no longer fires on documents that merely mention the name.
-  BloodStone also recognises its own files by hash: the running program, every 0.3.0 download (which
+  BloodStone also recognises its own files by hash: the running program, every 0.0.3 download (which
   newer rules would otherwise still flag) and its signature list.
 - `--exclude` with a relative path (`-x target`) skipped nothing; it now matches. Excluding a folder
   also no longer stops BloodStone from skipping its own data folder.
@@ -48,7 +46,9 @@ The release after 0.3.0. Its version number is 0.0.4, not 0.3.1.
 - The terminal app uses ratatui 0.30.
 - The release workflow no longer fails to sign the Android app when the key alias secret is blank.
 
-## 0.3.0 (2026-12-21)
+## 0.0.3 (2026-12-21)
+
+Published as 0.3.0: its tag, file names and the programs themselves carry that number.
 
 First published release, with downloads for Windows, macOS (Apple silicon and Intel), Linux and
 Android.
@@ -72,13 +72,13 @@ Android.
 ### Fixed
 - Real-time protection missed the first file added to a folder that started out empty.
 
-## 0.2.0 (2026-12-20, not published)
+## 0.0.2 (2026-12-20, not published)
 
 - Rewritten in Rust: a shared engine, a command-line tool with a terminal app, and a desktop app.
 - Real-time protection for chosen folders, quarantine, and a check of programs that start
   automatically on Windows, macOS and Linux.
 
-## 0.1.0 (2026-12-20, not published)
+## 0.0.1 (2026-12-20, not published)
 
 - First version: a Python scan engine and command-line tool, and an Android app that checked
   installed apps by permissions and file hash.

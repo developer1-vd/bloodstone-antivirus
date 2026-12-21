@@ -83,6 +83,6 @@ class ScreenshotTest {
     @Test fun authenticatorLocked() = shot("authenticator-locked", false, Tab.AUTH) { AuthenticatorScreen(AuthUi.Locked, now, {}, {}, {}, {}) }
     @Test fun tools() = shot("tools-light", false, Tab.TOOLS) {
         val c = Checksums.of(ByteArrayInputStream("BloodStone".toByteArray()))
-        ToolsScreen(ChecksumUi("bloodstone-0.3.0.apk", result = c), { _, _, _ -> }, {}, initialPassword = "vT7#qL2m!Rz9@wXc4pKe")
+        ToolsScreen(ChecksumUi("bloodstone-0.0.4.apk", result = c), { _, _, _ -> }, {}, initialPassword = "vT7#qL2m!Rz9@wXc4pKe")
     }
 }

@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.3.0 to build every platform and publish a GitHub Release.
+# Push a tag like v0.0.4 to build every platform and publish a GitHub Release.
 # Run it by hand (Actions > Release > Run workflow) to build the same files without publishing.
 on:
   push:
@@ -151,4 +151,7 @@ jobs:
           name: BloodStone ${{ needs.version.outputs.version }}
           body_path: notes.md
           generate_release_notes: true
+          # Newest release is "latest" by date; by version number 0.0.4 would rank below 0.3.0 (the old
+          # name of 0.0.3), and the website's download links follow "latest".
+          make_latest: "true"
           files: dist/*

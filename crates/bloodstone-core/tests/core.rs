@@ -109,7 +109,7 @@ fn watcher_on_empty_folder() {
 #[test]
 fn bloodstone_recognises_itself() {
     let db = SignatureDb::default();
-    // Published 0.3.0 Windows build: its rule text would match the Mimikatz rule.
+    // Published 0.0.3 (tagged v0.3.0) Windows build: its rule text would match the Mimikatz rule.
     assert!(db.trusted.contains_key("76645b66059f477fbaa9f0159b9b2fdc0f932ea29b4d0f76934bba42365a90bd"));
     assert!(!db.trusted.keys().any(|k| k.starts_with('_')));
     // The running program (here the test binary) is always trusted.

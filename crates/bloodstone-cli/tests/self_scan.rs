@@ -1,5 +1,5 @@
 //! BloodStone must not detect itself. Its binaries embed the built-in rules, so if they were stored
-//! as plain text the rules would match their own source (this happened in 0.3.0).
+//! as plain text the rules would match their own source (this happened in 0.0.3, published as 0.3.0).
 use bloodstone_core::engine::{Scanner, Verdict};
 use bloodstone_core::signatures::SignatureDb;
 use std::path::Path;
