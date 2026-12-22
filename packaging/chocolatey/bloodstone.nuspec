@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chocolatey package for BloodStone. Build with `choco pack` in this folder.
+     scripts/update-choco.py sets the version and download checksum for a release. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>bloodstone</id>
+    <version>0.0.4</version>
+    <title>BloodStone</title>
+    <authors>developer1-vd</authors>
+    <owners>developer1-vd</owners>
+    <projectUrl>https://developer1-vd.github.io/bloodstone-antivirus/</projectUrl>
+    <packageSourceUrl>https://github.com/developer1-vd/bloodstone-antivirus/tree/main/packaging/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/developer1-vd/bloodstone-antivirus</projectSourceUrl>
+    <docsUrl>https://github.com/developer1-vd/bloodstone-antivirus#readme</docsUrl>
+    <bugTrackerUrl>https://github.com/developer1-vd/bloodstone-antivirus/issues</bugTrackerUrl>
+    <iconUrl>https://raw.githubusercontent.com/developer1-vd/bloodstone-antivirus/main/crates/bloodstone-gui/assets/icon.png</iconUrl>
+    <licenseUrl>https://github.com/developer1-vd/bloodstone-antivirus/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <copyright>BloodStone contributors</copyright>
+    <tags>bloodstone antivirus malware scanner security yara 2fa totp authenticator foss cross-platform</tags>
+    <summary>Open-source malware scanner with a desktop app, terminal app and command line.</summary>
+    <description><![CDATA[BloodStone is a free, open-source malware scanner.
+
+- Scan a folder, any mix of files and folders, or every drive.
+- Built-in signatures, heuristics and your own YARA rules.
+- Quarantine with one-click restore, and scheduled background scans.
+- A 2FA authenticator (codes from a QR image or a pasted key) and file tools: checksums, password generator, secure delete.
+
+The package installs both programs and adds them to your path:
+
+- `bloodstone-gui`: the desktop app (also in the Start menu)
+- `bloodstone`: the command line; `bloodstone tui` opens the terminal app
+
+The builds aren't code-signed yet, so SmartScreen may warn the first time the desktop app starts.
+]]></description>
+    <releaseNotes>https://github.com/developer1-vd/bloodstone-antivirus/blob/main/CHANGELOG.md</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
