@@ -1,0 +1,4 @@
+First published release.
+• Installed-app check, folder scanning, quarantine and scheduled scans.
+• Authenticator with codes from a QR screenshot, setup key or otpauth:// link, locked with fingerprint, face or screen lock.
+• Password generator, strength check and file checksums.

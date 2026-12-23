@@ -36,6 +36,11 @@ def main():
     big.save(os.path.join(out, "icon.png"))
     big.save(os.path.join(out, "icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("wrote", os.path.normpath(out))
+    # Store listing icon (F-Droid reads fastlane/metadata/android/en-US/images/icon.png).
+    store = os.path.join(os.path.dirname(__file__), "..", "fastlane", "metadata", "android", "en-US", "images")
+    os.makedirs(store, exist_ok=True)
+    draw(512).save(os.path.join(store, "icon.png"))
+    print("wrote", os.path.normpath(store))
 
 
 if __name__ == "__main__":

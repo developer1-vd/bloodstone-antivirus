@@ -1,0 +1,20 @@
+BloodStone checks your phone for harmful apps and files. It works completely offline: the app has no internet permission, no ads and no tracking.
+
+<ul>
+<li><b>App check:</b> finds installed apps that request often-abused combinations of permissions, were sideloaded, or are on BloodStone's list of known-bad packages.</li>
+<li><b>File scan:</b> scans the folders you choose, or all shared storage and SD cards after you allow "All files access".</li>
+<li><b>Quarantine:</b> moves threats out of reach, with restore and delete.</li>
+<li><b>Scheduled scan:</b> scans at an interval you pick, from 15 minutes to 24 hours, and notifies you of findings.</li>
+<li><b>Authenticator:</b> time-based codes for two-factor sign-in. Add accounts from a QR code screenshot, a setup key or an otpauth:// link. Codes are encrypted with a key kept in the Android Keystore and can be locked behind your fingerprint, face or screen lock.</li>
+<li><b>Tools:</b> password generator, password strength check and file checksums with a compare field.</li>
+</ul>
+
+The detection rules are shared with BloodStone's desktop version for Windows, macOS and Linux.
+
+<b>Permissions</b>
+<ul>
+<li><i>All files access</i> is only used for the full storage scan and for quarantining files, and only after you ask for a full scan.</li>
+<li><i>Query all packages</i> is needed to check your installed apps.</li>
+<li><i>Request delete packages</i> lets BloodStone open the system's uninstall screen for an app you choose to remove.</li>
+<li><i>Notifications</i> are used to tell you about findings from scheduled scans.</li>
+</ul>

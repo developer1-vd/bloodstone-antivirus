@@ -1,0 +1,3 @@
+• Full scan: all shared storage and SD cards, after you allow "All files access".
+• Scan several folders: keep a list instead of a single folder.
+• BloodStone no longer flags its own files as Mimikatz.
