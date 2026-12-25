@@ -35,7 +35,7 @@ Bump the version in `Cargo.toml` and `android/app/build.gradle.kts` (`versionNam
 `versionCode`), then push a matching tag:
 
 ```bash
-git tag v0.0.4 && git push origin v0.0.4
+git tag v0.0.5 && git push origin v0.0.5
 ```
 
 `.github/workflows/release.yml` checks the versions match the tag, builds Windows, macOS (arm64 and

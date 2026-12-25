@@ -12,8 +12,8 @@ android {
         applicationId = "dev.bloodstone.av"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.0.4" // keep in step with Cargo.toml; the release workflow checks
+        versionCode = 5
+        versionName = "0.0.5" // keep in step with Cargo.toml; the release workflow checks
     }
 
     // Release signing comes from the environment (set by the release workflow from repository secrets).

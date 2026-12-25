@@ -1,0 +1,1 @@
+• Version number kept in step with the desktop release; no changes to the Android app.

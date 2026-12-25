@@ -3,12 +3,17 @@
 All notable changes to BloodStone. Dates are UTC. The website shows the same list at
 https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 
-## Next version (not yet released)
+## 0.0.5 (2026-12-25)
 
 ### Changed
 - **The Windows programs no longer need the Visual C++ runtime.** The zip now runs on any Windows
   10 or 11 PC; before, BloodStone wouldn't start on PCs without the Visual C++ Redistributable
   ("vcruntime140.dll was not found").
+
+### Added
+- Packages for Windows package managers: a [Chocolatey](https://chocolatey.org) package in
+  `packaging/chocolatey`, and a winget manifest submitted to Microsoft (pending review).
+- A store listing for the Android app (description, icon and screenshots) for F-Droid.
 
 ## 0.0.4 (2026-12-21)
 

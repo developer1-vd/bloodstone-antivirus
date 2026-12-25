@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "bloodstone-cli"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "bloodstone-core",
  "clap",
@@ -740,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "bloodstone-core"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "aho-corasick",
  "argon2",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "bloodstone-gui"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "arboard",
  "bloodstone-core",
