@@ -49,6 +49,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { key: "${{ matrix.target }}" }
       - run: cargo build --release --locked --workspace --target ${{ matrix.target }}
+      - name: Programs don't need the Visual C++ runtime
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install --quiet pefile
+          python scripts/check-windows-imports.py target/${{ matrix.target }}/release/bloodstone.exe target/${{ matrix.target }}/release/bloodstone-gui.exe
       - name: Package (zip)
         if: runner.os == 'Windows'
         shell: pwsh
