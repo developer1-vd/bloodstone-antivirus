@@ -53,11 +53,11 @@ from the GitHub release, checks its SHA-256, puts `bloodstone` and `bloodstone-g
 Start menu shortcut. For a new release, after the release files are uploaded:
 
 ```bash
-python3 scripts/update-choco.py 0.0.4 SHA256SUMS.txt
+python3 scripts/update-choco.py 0.0.5 SHA256SUMS.txt
 ```
 
 Then on Windows, in `packaging/chocolatey`: `choco pack`, try it with
-`choco install bloodstone --source . -y`, and publish with `choco push bloodstone.0.0.4.nupkg --source https://push.chocolatey.org/`
+`choco install bloodstone --source . -y`, and publish with `choco push bloodstone.0.0.5.nupkg --source https://push.chocolatey.org/`
 (needs your API key from chocolatey.org).
 
 ## Features

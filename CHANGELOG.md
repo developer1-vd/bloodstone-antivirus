@@ -3,7 +3,7 @@
 All notable changes to BloodStone. Dates are UTC. The website shows the same list at
 https://developer1-vd.github.io/bloodstone-antivirus/changelog.html.
 
-## 0.0.5 (2026-12-25)
+## 0.0.5 (2026-12-26)
 
 ### Changed
 - **The Windows programs no longer need the Visual C++ runtime.** The zip now runs on any Windows

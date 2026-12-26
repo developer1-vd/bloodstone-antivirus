@@ -4,7 +4,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>bloodstone</id>
-    <version>0.0.4</version>
+    <version>0.0.5</version>
     <title>BloodStone</title>
     <authors>developer1-vd</authors>
     <owners>developer1-vd</owners>
@@ -33,10 +33,6 @@ The package installs both programs and adds them to your path:
 
 The builds aren't code-signed yet, so SmartScreen may warn the first time the desktop app starts.
 ]]></description>
-    <dependencies>
-      <!-- 0.0.4's programs need the Visual C++ runtime. From 0.0.5 they link it in, so remove this. -->
-      <dependency id="vcredist140" version="14.0.24215" />
-    </dependencies>
     <releaseNotes>https://github.com/developer1-vd/bloodstone-antivirus/blob/main/CHANGELOG.md</releaseNotes>
   </metadata>
   <files>

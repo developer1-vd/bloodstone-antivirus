@@ -4,7 +4,7 @@ $version  = $env:ChocolateyPackageVersion
 $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 
 # Set by scripts/update-choco.py from the release's SHA256SUMS.txt.
-$checksum = '082c51bc5a3d884d015336cb8d1913c690ac65bda46f3d2bdda6691e36643cb7'
+$checksum = '41dedc257cb346c832f17a093527a64532356480dec497d2d930151c5bb807c8'
 
 Install-ChocolateyZipPackage -PackageName $env:ChocolateyPackageName `
   -Url64bit "https://github.com/developer1-vd/bloodstone-antivirus/releases/download/v$version/bloodstone-$version-windows-x86_64.zip" `
