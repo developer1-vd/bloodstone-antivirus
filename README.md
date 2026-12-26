@@ -8,6 +8,16 @@ Website: https://developer1-vd.github.io/bloodstone-antivirus/ (served by GitHub
 **Download:** [latest release](https://github.com/developer1-vd/bloodstone-antivirus/releases/latest) for
 Windows, macOS (Apple silicon and Intel), Linux and Android.
 
+**On Windows, with winget:**
+
+```powershell
+winget install developer1-vd.BloodStone
+```
+
+Then open a new terminal and run `bloodstone-gui` (desktop app) or `bloodstone` (terminal app and command
+line). winget can be a version behind while Microsoft reviews a new release; if it doesn't find the package
+yet, use the download above.
+
 ![Overview](docs/gui-overview.png)
 
 ## What's inside

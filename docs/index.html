@@ -189,6 +189,11 @@ bloodstone hash ubuntu.iso --expect &lt;sha256&gt;</code></pre>
     The builds aren't code-signed yet, so Windows and macOS warn the first time you open them. On Windows, choose
     <em>More info</em>, then <em>Run anyway</em>. On macOS, right-click the app and choose <em>Open</em>. On Android, allow
     installs from your browser or file manager when asked.</p>
+  <h3 class="sub">Or install with winget on Windows</h3>
+<pre><code>winget install developer1-vd.BloodStone</code></pre>
+  <p class="small">Then open a new terminal and run <code>bloodstone-gui</code> for the desktop app, or <code>bloodstone</code>
+    for the terminal app and command line. winget can be a version behind while Microsoft reviews a new release; if it
+    doesn't find the package yet, use the Windows download above.</p>
   <h3 class="sub">Or build it from source</h3>
   <div class="grid two">
     <article>
